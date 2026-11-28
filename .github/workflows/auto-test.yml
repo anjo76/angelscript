@@ -93,9 +93,10 @@ jobs:
         build_type: [Debug, Release]
     steps:
     - uses: actions/checkout@v4
-    - name: set up Clang
+    - name: set up MSVC dev tools including ml64 for assembly
+      uses: ilammy/msvc-dev-cmd@v1
+    - name: upgrade Clang
       # ilamy seems to not upgrade to latest available version of clang, leading to errors during build
-      #uses: ilammy/msvc-dev-cmd@v1
       uses: egor-tensin/setup-clang@v1
       with:
        version: latest
