@@ -6387,7 +6387,6 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 
 					// Split the scope with at the inner most ::
 					int pos = nsName.FindLast("::");
-					bool recursive = false;
 					if( pos >= 0 )
 					{
 						// Fully qualified namespace
@@ -6399,7 +6398,6 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 						// Partially qualified, use the implicit namespace and then search recursively for the type
 						typeName = nsName;
 						searchNs = implicitNs->name;
-						recursive = true;
 					}
 
 					asSNameSpace *nsTmp = searchNs == "::" ? engine->nameSpaces[0] : engine->FindNameSpace(searchNs.AddressOf());

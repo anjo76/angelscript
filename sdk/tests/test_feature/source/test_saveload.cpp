@@ -397,6 +397,52 @@ bool Test()
 	asIScriptEngine* engine;
 	asIScriptModule* mod;
 
+	// Test validation of variable access outside accessible scope
+	// https://github.com/anjo76/angelscript/pull/107
+	{
+		engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		asIScriptModule *mod = engine->GetModule("DynamicModule", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("script", 
+			R"(void func(int n,int m){int a = m;})");
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		CBytecodeStream stream((string("AS_DEBUG/bc") + (sizeof(void*) == 4 ? "32" : "64")).c_str());
+		r = mod->SaveByteCode(&stream);
+		if( r < 0 )
+			TEST_FAILED;
+
+		// Manipulate the saved bytecode so the variable access is outside the accessible scope
+		bool found = false;
+		for( size_t n = 0; n < stream.buffer.size(); n++ )
+		{
+			if( stream.buffer[n] == asBC_CpyVtoV4 && stream.buffer[n+1] == 1 && stream.buffer[n + 2] == 129 )
+			{
+				stream.buffer[n + 1] = 2; // after the last local variable
+				stream.buffer[n + 2] = 130; // means -2, which is before the last argument
+				found = true;
+			}
+		}
+		if( !found )
+			TEST_FAILED;
+
+		asIScriptModule *mod2 = engine->GetModule("mod2", asGM_ALWAYS_CREATE);
+		r = mod2->LoadByteCode(&stream);
+		if( r >= 0 )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+		if (bout.buffer != " (0, 0) : Error   : LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: 81\n")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
 	// Test script class with opIndex property and string, and without bytecode optimization.
 	// Reported by li zhuang
 	{
