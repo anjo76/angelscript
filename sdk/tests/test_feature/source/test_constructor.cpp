@@ -70,7 +70,6 @@ void ConstrObj_gen2(asIScriptGeneric *gen)
 	new(obj) CTestConstructor(a,b);
 }
 
-
 // Pop word of the single asBC_RET on the one-argument constructor
 static int CopyCtorRetPop(asITypeInfo *type)
 {
@@ -120,6 +119,8 @@ bool Test()
 	asIScriptEngine* engine;
 	asIScriptModule* mod;
 	int r;
+
+
 
 	// Test that is possible to declare a class with a constructor that match the built-in default constructor
 	// https://github.com/anjo76/angelscript/issues/79
@@ -852,6 +853,7 @@ bool Test()
 	}
 
 	// Generated copy constructor pops the object pointer and the source reference
+	// https://github.com/anjo76/angelscript/pull/111
 	{
 		engine = asCreateScriptEngine();
 		bout.buffer = "";
