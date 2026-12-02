@@ -6855,7 +6855,7 @@ asCObjectType *asCBuilder::GetTemplateInstanceFromNode(asCScriptNode *node, asCS
 	bool isDifferent = false;
 	for (subtypeIndex = 0; subtypeIndex < subTypes.GetLength(); subtypeIndex++)
 	{
-		if (subTypes[subtypeIndex].GetTypeInfo() != templateType->templateSubTypes[subtypeIndex].GetTypeInfo())
+		if (subTypes[subtypeIndex] != templateType->templateSubTypes[subtypeIndex])
 		{
 			isDifferent = true;
 			break;
