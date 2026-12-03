@@ -178,6 +178,7 @@ public:
 		ot->AddRef();
 		isSet = false;
 		assert( ot == other.ot );
+		UNUSED_VAR(other);
 	}
 	~MyValueTmpl()
 	{ 
@@ -278,6 +279,7 @@ void print(void* p, int typeId)
 	error = error || (*(int*)p != 10);
 }
 
+
 bool Test()
 {
 	RET_ON_MAX_PORT
@@ -286,6 +288,65 @@ bool Test()
 	int r;
 	COutStream out;
 	CBufferedOutStream bout;
+
+	// Test registering a template function that instantiates a template
+	// https://github.com/anjo76/angelscript/issues/110
+	{
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+
+		bout.buffer = "";
+		engine->RegisterObjectType("Span<T>", 0, asOBJ_REF | asOBJ_TEMPLATE | asOBJ_NOCOUNT);
+
+		engine->RegisterObjectType("dummy", 0, asOBJ_REF | asOBJ_NOCOUNT);
+		engine->RegisterObjectBehaviour("dummy", asBEHAVE_FACTORY, "dummy @f()", asFUNCTION(0), asCALL_GENERIC);
+		r = engine->RegisterObjectMethod("dummy", "int read<T>(Span<T>@)", asFUNCTION(0), asCALL_GENERIC);
+		if( r < 0 )
+			TEST_FAILED;
+		else
+		{
+			asIScriptFunction *func = engine->GetFunctionById(r);
+			string decl = func->GetDeclaration(true);
+			if( decl != "int dummy::read<T>(Span<T>@)" )
+			{
+				PRINTF("%s\n", decl.c_str());
+				TEST_FAILED;
+			}
+
+			asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+			mod->AddScriptSection("test", "void func() { dummy d; d.read<int>(null); }");
+			r = mod->Build();
+			if( r < 0 )
+				TEST_FAILED;
+		}
+
+		engine->ShutDownAndRelease();
+		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
+	// Test that incorrect signature for template constructor is properly detected
+	// Reported by Patrick Jeeves
+	{
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		engine->RegisterObjectType("Test<T>", sizeof(MyValueTmpl), asOBJ_VALUE | asOBJ_TEMPLATE);
+		r = engine->RegisterObjectBehaviour("Test<T>", asBEHAVE_CONSTRUCT, "void f(float)", asFUNCTION(0), asCALL_GENERIC); // missing int& as first param
+		if (r >= 0)
+			TEST_FAILED;
+		engine->ShutDownAndRelease();
+		if (bout.buffer != 
+			" (0, 0) : Error   : First parameter to template factory must be a reference to primitive type. This will be used to pass the object type of the template\n"
+			" (0, 0) : Error   : Failed in call to function 'RegisterObjectBehaviour' with 'Test' and 'void f(float)' (Code: asINVALID_DECLARATION, -10)\n")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
 
 	// Templated function with value type
 	// https://gamedev.net/forums/topic/719840-templated-function-with-value-type-assert/
@@ -1098,7 +1159,7 @@ bool Test()
 		engine->RegisterObjectBehaviour("Tmpl1<T>", asBEHAVE_FACTORY, "Tmpl1<T> @f()", asFUNCTION(0), asCALL_GENERIC);
 		engine->RegisterObjectBehaviour("Tmpl1<T>", asBEHAVE_FACTORY, "Tmpl1<T> @f(int &in, Tmpl1<T> @+)", asFUNCTION(0), asCALL_GENERIC);
 
-		if( bout.buffer != " (0, 0) : Error   : First parameter to template factory must be a reference. This will be used to pass the object type of the template\n"
+		if( bout.buffer != " (0, 0) : Error   : First parameter to template factory must be a reference to primitive type. This will be used to pass the object type of the template\n"
 						   " (0, 0) : Error   : Failed in call to function 'RegisterObjectBehaviour' with 'Tmpl1' and 'Tmpl1<T> @f()' (Code: asINVALID_DECLARATION, -10)\n" )
 		{
 			PRINTF("%s", bout.buffer.c_str());
@@ -1731,6 +1792,43 @@ bool Test()
 		r = engine->RegisterObjectType("LLObject<ConvexHull@>", 0, asOBJ_REF|asOBJ_NOCOUNT);
 		if( r < 0 )
 			TEST_FAILED;
+
+		engine->Release();
+	}
+
+	// Must be able to register const and non const template method overloads
+	// https://github.com/anjo76/angelscript/pull/97
+	{
+		engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+
+		r = engine->RegisterObjectType("myObj", 0, asOBJ_REF | asOBJ_NOCOUNT); assert(r >= 0);
+		r = engine->RegisterObjectMethod("myObj", "T@ get<T>()", asFUNCTION(0), asCALL_GENERIC);
+		r = engine->RegisterObjectMethod("myObj", "const T@ get<T>() const", asFUNCTION(0), asCALL_GENERIC);
+
+		r = engine->RegisterObjectType("myTestTemplateParam", 0, asOBJ_REF | asOBJ_NOCOUNT); assert(r >= 0);
+
+		if( r < 0 )
+			TEST_FAILED;
+
+		asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			"void test(myObj@ x) \n"
+			"{ \n"
+			"     auto result = x.get<myTestTemplateParam>(); \n"
+			"     const myObj@ constX = x;\n"
+			"     const auto constResult = constX.get<myTestTemplateParam>(); \n"
+			"} \n");
+		bout.buffer = "";
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		if( bout.buffer != "" )
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
 
 		engine->Release();
 	}

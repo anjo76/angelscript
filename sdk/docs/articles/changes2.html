@@ -15,7 +15,36 @@ BODY { FONT-SIZE: 12px; FONT-FAMILY: Arial; }
 
 <h1>AngelScript Change Log</h1>
 
-<h2>Version 2.39.0 WIP - 2026/04/26</h2>
+<h2>Version 2.40.0 WIP - 2026/11/30</h2>
+
+<ul>
+<li>Bug fixes
+<ul>
+<li>Fixed issue with arm32 hardfloat native ABI support (Thanks MrK45)
+<li>Improved parsing of double literals in compiler to reduce rounding errors (Thanks R&eacute;my Stivani)
+<li>Fixed issue with registering template functions that instantiates template objects in signature (Thanks Redhacker1)
+<li>Fixed initialization of members of value types with asOBJ_ASHANDLE, e.g. weakref (Thanks KernCore91)
+<li>Fixed the number of words popped from stack in default copy constructor (Thanks helmesjo)
+</ul>
+<li>Library
+<ul>
+<li>Added support for Windows arm64 with MSVC (Thanks Altazimuth)
+<li>Removed unnecessary asBC_SUSPEND instructions when JIT is enabled (Thanks helmesjo)
+<li>Added validation when loading saved bytecode to ensure instructions do not attempt access outside of the variable space (Thanks TristanInSec)
+</ul>
+<li>Add-ons &amp; Samples
+<ul>
+<li>Fixed pre-compiler guards on Linux on some of the samples (Thanks Yangfl)
+<li>Fixed crash when adding breakpoints without giving the name in debugger add-on (Thanks tbaggeroftheuk)
+</ul>
+<li>Project
+<ul>
+<li>Fixed CMakeLists.txt for non-MSVC generators (Thanks MacroSoft)
+<li>Added support for building universal binary on an Intel Mac with cmake (Thanks ZehCastroSEMC)
+</ul>
+</ul>
+
+<h2>Version 2.39.0 - 2026/11/09</h2>
 
 <ul>
 <li>Bug fixes
@@ -61,6 +90,25 @@ BODY { FONT-SIZE: 12px; FONT-FAMILY: Arial; }
 <li>Fixed macros in angelscript.h to use AS_NAMESPACE_QUALIFIER (Thanks CrackedMatter)
 <li>Fixed issue in asCompareStrings (Thanks huison-cao)
 <li>Fixed assert error on instantiating a template function with invalid subtype (Thanks sebight)
+<li>Fixed issue on big endian platforms with 8 and 16bit constants (Thanks keqing996)
+<li>Added validation to prevent duplicate definition of constructor or destructor (Thanks AK)
+<li>Fixed crash when performing overloaded operator on handle returned by explicit ref cast (Thanks Fort-TM)
+<li>Fixed calling native function that was registered after the context was created (Thanks Jordan Verner)
+<li>Fixed issue where using namespace didn't work while parsing scripts (Thanks OriolCS2)
+<li>Fixed thiscall with composite offset on systems with AS_NO_THISCALL_FUNCTOR_METHOD (Thanks fabienr)
+<li>Fixed assert failure when compiling implicit conversion of type using constructor with variadic argument (Thanks Patrick Jeeves)
+<li>Fixed resolution of nested namespace with same name as global namespace (Thanks Anton Brandstoetter)
+<li>Fixed invalid compilation error when declaring class with single constructor taking int by reference (Thanks Fort-TM)
+<li>Fixed array out of bounds access in asIScriptGeneric::GetAddressOfArg for variadic functions (Thanks HenryAWE)
+<li>Fixed assert failure in specfic scenario of saving unoptimized bytecode (Thanks li zhuang)
+<li>Fixed const method calling non-const method (Thanks AK)
+<li>Fixed namespace resolution issue where class and namespace have the same name (Thanks Miss)
+<li>Fixed assert failure after catching script exception raised from application registered constructor (Thanks gmp3 labs)
+<li>Fixed bytecode optimization with 64bit operation followed by 32bit conversion that lead to variables being overwritten (Thanks XertroV)
+<li>Fixed use of property accessor in return statement that returns a reference (Thanks Mikk155)
+<li>Fixed const overload in templates (Thanks atoft)
+<li>Fixed foreach loops on containers that are value types (Thanks suprstefan)
+<li>Fixed memory leak in foreach loop on break statement and object loop varables (Thanks atoft)
 </ul>
 <li>Library
 <ul>
@@ -71,6 +119,11 @@ BODY { FONT-SIZE: 12px; FONT-FAMILY: Arial; }
 <li>Improved error message when lambda function can't be converted to target type (Thanks Aaron Baker)
 <li>Made the core library code compatible with C++98 again (Thanks oktonion)
 <li>Improved error message for mismatching shared declaration to inform the other module (Thanks Miss)
+<li>It is now allowed to register object factory to return const handle (Thanks Patrick Jeeves)
+<li>Implemented support for asCALL_THISCALL_OBJFIRST/LAST with addref and release behaviours (Thanks HenryAWE)
+<li>Enabled use of computed gotos when compiling with clang-cl for Windows (Thanks Aleksander Jaronik)
+<li>Improved validation of registering template constructors to better catch user errors (Thanks Patrick Jeeves)
+<li>Implemented support for asCALL_THISCALL_ASGLOBAL for the template callback behaviour (Thanks HenryAWE)
 </ul>
 <li>Library interface
 <ul>

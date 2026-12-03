@@ -548,8 +548,10 @@ bool asCByteCode::RemoveUnusedValue(asCByteInstruction *curr, asCByteInstruction
 	}
 
 	// The value is immediately moved to another variable and then not used again
+	// The value written to the temp is not larger than the target variable
 	if( (asBCInfo[curr->op].type == asBCTYPE_wW_rW_rW_ARG ||
 		 asBCInfo[curr->op].type == asBCTYPE_wW_rW_DW_ARG) &&
+	     asBCInfo[curr->op].writeSize != 8 &&
 		curr->next && curr->next->op == asBC_CpyVtoV4 &&
 		curr->wArg[0] == curr->next->wArg[1] &&
 		IsTemporary(curr->wArg[0]) &&
@@ -1178,6 +1180,17 @@ void asCByteCode::Optimize()
 					DeleteInstruction(instr);
 					instr = GoBack(DeleteInstruction(curr));
 				}
+				// LINE, JitEntry, VarDecl|Block, LINE -> VarDecl|Block, LINE
+				// Without JIT instructions the two rules below remove this LINE.
+				// Do the same with them, so both builds have line cues in the same places.
+				else if( instrOp == asBC_JitEntry && instr->next &&
+				         (instr->next->op == asBC_VarDecl || instr->next->op == asBC_Block) &&
+				         instr->next->next && instr->next->next->op == asBC_LINE )
+				{
+					// Delete the two first instructions
+					DeleteInstruction(instr);
+					instr = GoBack(DeleteInstruction(curr));
+				}
 				// LINE, VarDecl, LINE -> VarDecl, LINE
 				else if (instrOp == asBC_VarDecl && instr->next && instr->next->op == asBC_LINE )
 				{
@@ -1498,9 +1511,12 @@ void asCByteCode::ExtractLineNumbers()
 			lineNumbers.PushLast(*(int*)ARG_DW(curr->arg));
 			sectionIdxs.PushLast(*((int*)ARG_DW(curr->arg)+1));
 
-			// Check if this is the first instruction in the function
+			// Check if this is the first instruction in the function.
+			// VarDecl and ObjInfo are markers. A JitEntry kept by the optimizer is too.
+			// Without optimization that JitEntry stays, and the first line is kept.
 			asCByteInstruction* c = curr->prev;
-			while (c && (c->op == asBC_VarDecl || c->op == asBC_ObjInfo))
+			while (c && (c->op == asBC_VarDecl || c->op == asBC_ObjInfo ||
+				(engine->ep.optimizeByteCode && c->op == asBC_JitEntry)))
 				c = c->prev;
 
 			if (c == 0)
@@ -2307,19 +2323,6 @@ void asCByteCode::DebugOutput(const char *name, asCScriptFunction *func)
 				fprintf(file, "   %-8s 0x%x          '%s'\n", asBCInfo[instr->op].name, (asUINT)*ARG_DW(instr->arg), engine->GetTypeDeclaration((int)*ARG_DW(instr->arg)));
 				break;
 
-			case asBC_CALL:
-			case asBC_CALLSYS:
-			case asBC_CALLBND:
-			case asBC_CALLINTF:
-			case asBC_Thiscall1:
-				{
-					int funcID = *(int*)ARG_DW(instr->arg);
-					asCString decl = engine->GetFunctionDeclaration(funcID);
-
-					fprintf(file, "   %-8s %d           (%s)\n", asBCInfo[instr->op].name, *((int*) ARG_DW(instr->arg)), decl.AddressOf());
-				}
-				break;
-
 			case asBC_REFCPY:
 				fprintf(file, "   %-8s 0x%x\n", asBCInfo[instr->op].name, *((int*) ARG_DW(instr->arg)));
 				break;
@@ -2487,6 +2490,17 @@ void asCByteCode::DebugOutput(const char *name, asCScriptFunction *func)
 				fprintf(file, "   %-8s v%d, 0x%x          (i:%d, f:%g)\n", asBCInfo[instr->op].name, instr->wArg[0], (asUINT)*ARG_DW(instr->arg), *((int*) ARG_DW(instr->arg)), *((float*) ARG_DW(instr->arg)));
 			else if( instr->op == asBC_CMPIf )
 				fprintf(file, "   %-8s v%d, %f\n", asBCInfo[instr->op].name, instr->wArg[0], *(float*)ARG_DW(instr->arg));
+			else if( instr->op == asBC_CALL ||
+					instr->op == asBC_CALLSYS ||
+					instr->op == asBC_CALLBND ||
+					instr->op == asBC_CALLINTF ||
+					instr->op == asBC_Thiscall1 )
+			{
+				int funcID = *(int*)ARG_DW(instr->arg);
+				asCString decl = engine->GetFunctionDeclaration(funcID);
+
+				fprintf(file, "   %-8s %d, %d           (%s)\n", asBCInfo[instr->op].name, instr->wArg[0], *((int*) ARG_DW(instr->arg)), decl.AddressOf());
+			}
 			else
 				fprintf(file, "   %-8s v%d, %d\n", asBCInfo[instr->op].name, instr->wArg[0], (asUINT)*ARG_DW(instr->arg));
 			break;

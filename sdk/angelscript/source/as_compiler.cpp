@@ -254,8 +254,8 @@ int asCCompiler::CompileDefaultCopyConstructor(asCBuilder* in_builder, asCScript
 	// Remove the variable scope
 	RemoveVariableScope();
 
-	// Pop the object pointer from the stack
-	byteCode.Ret(AS_PTR_SIZE);
+	// Pop the object pointer and the source reference
+	byteCode.Ret(2 * AS_PTR_SIZE);
 
 	// Count total variable size
 	int varSize = GetVariableOffset((int)variableAllocations.GetLength()) - 1;
@@ -3500,7 +3500,7 @@ bool asCCompiler::CompileInitializationWithAssignment(asCByteCode* bc, const asC
 	// TODO: This can probably be done for local variables as well
 	// TODO: For value types, stored inline the rexpr would have to be compiled already to initialize the value so the following cannot be used
 	if ((isVarGlobOrMem == asVGM_MEMBER || isVarGlobOrMem == asVGM_GLOBAL) &&
-		rexpr->type.isTemporary && type.GetTypeInfo() == rexpr->type.dataType.GetTypeInfo() && type.IsObject() && (type.IsObjectHandle() || type.SupportHandles()))
+		rexpr->type.isTemporary && type.GetTypeInfo() == rexpr->type.dataType.GetTypeInfo() && type.IsObject() && (type.GetTypeInfo()->GetFlags() & asOBJ_REF) &&(type.IsObjectHandle() || type.SupportHandles()))
 	{
 		// Add the rexpr to the bytecode
 		if( !(type.GetTypeInfo()->flags & asOBJ_SCOPED) )
@@ -5345,6 +5345,9 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 	if (DeclareVariable("", rangeDt, rangeOffset, &rangeExpr.bc, node) < 0)
 		return;
 
+	// If the range object is stored as a handle then it is necessary to dereference the pointer, otherwise use the variable pointer directly
+	asEBCInstr rangeLoadInstruction = rangeDt.IsObjectHandle() ? asBC_PshVPtr : asBC_PSF;
+
 	CompileInitializationWithAssignment(&rangeExpr.bc, rangeDt, rangeNode, rangeOffset, 0, asVGM_VARIABLE, rangeNode, &rangeExpr);
 	ProcessDeferredParams(&rangeExpr);
 	rangeExpr.bc.OptimizeLocally(tempVariableOffsets);
@@ -5545,7 +5548,7 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 
 	asCExprContext opForBeginExpr(engine);
 	{
-		opForBeginExpr.bc.InstrSHORT(asBC_PshVPtr, short(rangeOffset));
+		opForBeginExpr.bc.InstrSHORT(rangeLoadInstruction, short(rangeOffset));
 
 		asCArray<asCExprContext*> args;
 		int r = MakeFunctionCall(
@@ -5567,7 +5570,7 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 	// Compile the condition statement
 	asCExprContext opForEndExpr(engine);
 	{
-		opForEndExpr.bc.InstrSHORT(asBC_PshVPtr, short(rangeOffset));
+		opForEndExpr.bc.InstrSHORT(rangeLoadInstruction, short(rangeOffset));
 
 		asCArray<asCExprContext*> args;
 		asCExprContext arg(engine);
@@ -5614,7 +5617,7 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 	asCExprContext next(engine);
 	{
 		asCExprContext opForNextExpr(engine);
-		opForNextExpr.bc.InstrSHORT(asBC_PshVPtr, short(rangeOffset));
+		opForNextExpr.bc.InstrSHORT(rangeLoadInstruction, short(rangeOffset));
 
 		asCArray<asCExprContext*> args;
 		asCExprContext arg(engine);
@@ -5674,6 +5677,10 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 	bool hasReturn;
 	asCByteCode foreachBC(engine);
 
+	// Add a variable scope for the internal variables so they are deallocated on break statements
+	foreachBC.Block(true);
+	AddVariableScope();
+
 	asCArray<int> itemOffsets;
 	for (asUINT i = 0; i < itemCount; ++i)
 	{
@@ -5691,7 +5698,7 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 
 		asCExprContext opForValueNExpr(engine);
 
-		opForValueNExpr.bc.InstrSHORT(asBC_PshVPtr, short(rangeOffset));
+		opForValueNExpr.bc.InstrSHORT(rangeLoadInstruction, short(rangeOffset));
 
 		asCArray<asCExprContext*> args;
 		asCExprContext arg(engine);
@@ -5735,10 +5742,11 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 		int itemOffset = itemOffsets[i - 1];
 		asCDataType& itemDt = itemDataTypes[i - 1];
 		CallDestructor(itemDt, itemOffset, IsVariableOnHeap(itemOffset), &foreachBC);
-
-		// No need to deallocate here,
-		// we'll deallocate them after the loop is done
+		DeallocateVariable(itemOffset);
 	}
+
+	RemoveVariableScope();
+	foreachBC.Block(false);
 
 	//-------------------------------
 	// Join the code pieces
@@ -5774,8 +5782,7 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 
 		// Call variable destructors here, for variables not yet destroyed
 		// The items (values) were already destroyed as part of the loop statement, so don't destroy them again outside the loop
-		if( !itemOffsets.Exists(v->stackOffset) )
-			CallDestructor(v->type, v->stackOffset, v->onHeap, bc);
+		CallDestructor(v->type, v->stackOffset, v->onHeap, bc);
 		DeallocateVariable(v->stackOffset);
 	}
 
@@ -6133,6 +6140,9 @@ void asCCompiler::CompileReturnStatement(asCScriptNode *rnode, asCByteCode *bc)
 		int r = CompileAssignment(rnode->firstChild, &expr);
 		if( r < 0 ) return;
 
+		if( ProcessPropertyGetAccessor(&expr, rnode) < 0 )
+			return;
+
 		if( v->type.IsReference() )
 		{
 			// The expression that gives the reference must not use any of the
@@ -6246,9 +6256,6 @@ void asCCompiler::CompileReturnStatement(asCScriptNode *rnode, asCByteCode *bc)
 		}
 		else // if( !v->type.IsReference() )
 		{
-			if( ProcessPropertyGetAccessor(&expr, rnode) < 0 )
-				return;
-
 			// Prepare the value for assignment
 			IsVariableInitialized(&expr.type, rnode->firstChild);
 
@@ -7780,7 +7787,6 @@ asUINT asCCompiler::ImplicitConvPrimitiveToPrimitive(asCExprContext *ctx, const 
 
 asCString asCCompiler::BuildLambdaSignature(asCScriptNode* node)
 {
-	asUINT count = 0;
 	asCScriptNode* argNode = node->firstChild;
 
 	asCArray<asCDataType> lambdaParamTypes;
@@ -7807,8 +7813,6 @@ asCString asCCompiler::BuildLambdaSignature(asCScriptNode* node)
 				lambdaParamTypes.PushLast(asCDataType::CreateAuto(false));
 				lambdaInOutFlags.PushLast(asTM_NONE);
 			}
-
-			count++;
 		}
 		argNode = argNode->next;
 	}
@@ -8646,6 +8650,8 @@ asUINT asCCompiler::ImplicitConvObjectToObject(asCExprContext *ctx, const asCDat
 					e.bc.InstrSHORT(asBC_VAR, (short)tempObj.stackOffset);
 
 				PrepareFunctionCall(funcs[0], &e.bc, args);
+				if (builder->GetFunctionDescription(funcs[0])->IsVariadic())
+					e.bc.InstrDWORD(asBC_PshC4, (asDWORD)args.GetLength());
 				MoveArgsToStack(funcs[0], &e.bc, args, false);
 
 				// If the object is allocated on the stack, then call the constructor as a normal function
@@ -9172,6 +9178,8 @@ asUINT asCCompiler::ImplicitConvPrimitiveToObject(asCExprContext *ctx, const asC
 	}
 
 	PrepareFunctionCall(funcs[0], &ctx->bc, args);
+	if (builder->GetFunctionDescription(funcs[0])->IsVariadic())
+		ctx->bc.InstrDWORD(asBC_PshC4, (asDWORD)args.GetLength());
 	MoveArgsToStack(funcs[0], &ctx->bc, args, false);
 
 	if( !(objType->flags & asOBJ_REF) )
@@ -11215,6 +11223,7 @@ asCCompiler::SYMBOLTYPE asCCompiler::SymbolLookup(const asCString &name, const a
 	
 	while( !objType && currNamespace )
 	{
+		asSNameSpace *foundExplicitNs = 0;
 		if( !visitedNamespaces.Exists(currNamespace) )
 		{
 			visitedNamespaces.PushLast(currNamespace);
@@ -11334,6 +11343,8 @@ asCCompiler::SYMBOLTYPE asCCompiler::SymbolLookup(const asCString &name, const a
 				nsName = nsName.SubString(2);
 
 			ns = engine->FindNameSpace(nsName.AddressOf());
+			if( ns && currScope != "" )
+				foundExplicitNs = ns;
 
 			// Is it a global property?
 			if (ns)
@@ -11507,6 +11518,10 @@ asCCompiler::SYMBOLTYPE asCCompiler::SymbolLookup(const asCString &name, const a
 		currNamespace = builder->FindNextVisibleNamespace(visitedNamespaces, pendingNamespaces, parentNamespace, &checkAmbiguousSymbols);
 		if (currNamespace == parentNamespace)
 		{
+			// Don't move to the parent namespace if the explicitly named namespace was found
+			if( foundExplicitNs )
+				break;
+
 			parentNamespace = engine->GetParentNameSpace(currNamespace);
 			if (resultSymbolType != SL_NOMATCH)
 				break;
@@ -11583,7 +11598,8 @@ int asCCompiler::CompileVariableAccess(const asCString &name, const asCString &s
 
 			// If the variable is allocated on the heap we have a reference,
 			// otherwise the actual object pointer is pushed on the stack.
-			if( v->onHeap || v->type.IsObjectHandle() ) ctx->type.dataType.MakeReference(true);
+			if( v->onHeap || v->type.IsObjectHandle() ) 
+				ctx->type.dataType.MakeReference(true);
 
 			// Implicitly dereference handle parameters sent by reference
 			if( v->type.IsReference() && (!v->type.IsObject() || v->type.IsObjectHandle()) )
@@ -13229,8 +13245,10 @@ int asCCompiler::InstantiateTemplateFunctions(asCArray<int>& funcs, asCScriptNod
 		asUINT numTypes = func->templateSubTypes.GetLength();
 		// TODO: If types for template instance has been given in the node, and no matching template function exists then an error must be given
 		if (numTypes == 0) continue;
-		asCArray<asCDataType> dataTypes;
+		
 		// TODO: If there is more than one template function with the same name, then use only the one that matches
+		types = startNode;
+		asCArray<asCDataType> dataTypes;
 		for (asUINT j = 0; j < numTypes; j++)
 		{
 			// If the number of types doesn't match the template then give an error 
@@ -13244,6 +13262,7 @@ int asCCompiler::InstantiateTemplateFunctions(asCArray<int>& funcs, asCScriptNod
 			dataTypes.PushLast(builder->CreateDataTypeFromNode(types, script, func->nameSpace, func->objectType, 0, true, 0, 0, &m_namespaceVisibility));
 			types = types->next;
 		}
+		
 		// Check that there isn't additional types
 		if (types == 0 || types->nodeType != snArgList)
 		{
@@ -13408,6 +13427,9 @@ int asCCompiler::CompileFunctionCall(asCScriptNode *node, asCExprContext *ctx, a
 		}
 		else
 		{
+			if( !objectType && outFunc->objectType && outFunc->IsReadOnly() )
+				objIsConst = true;
+
 			// The scope can be used to specify the base class
 			builder->GetObjectMethodDescriptions(name.AddressOf(), CastToObjectType(lookupResult.type.dataType.GetTypeInfo()), funcs, objIsConst, scope, node, script);
 
@@ -13438,7 +13460,7 @@ int asCCompiler::CompileFunctionCall(asCScriptNode *node, asCExprContext *ctx, a
 
 			objectType = outFunc->objectType;
 
-			asCDataType dt = asCDataType::CreateType(objectType, false);
+			asCDataType dt = asCDataType::CreateType(objectType, objIsConst);
 
 			// The object pointer is located at stack position 0
 			ctx->bc.InstrSHORT(asBC_PSF, 0);
@@ -15806,6 +15828,10 @@ int asCCompiler::CompileOverloadedDualOperator2(asCScriptNode *node, const char 
 				sVariable *v = variables->GetVariableByOffset(lctx->type.stackOffset);
 				if (v && v->type.IsReference() && (!v->type.IsObject() || v->type.IsObjectHandle()))
 					lctx->bc.Instr(asBC_RDSPtr);
+
+				// If the type is an object handle then treat it as a refernce to the handle so it will be properly dereferenced when invoking the method
+				if( lctx->type.dataType.IsObjectHandle() )
+					lctx->type.dataType.MakeReference(true);
 			}
 			else
 			{
@@ -16558,6 +16584,11 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 	}
 	else
 	{
+		#if defined(_MSC_VER) && defined(__clang__)
+		// Disable the warning about use of HUGE_VAL
+		#pragma GCC diagnostic ignored "-Wnan-infinity-disabled"
+		#endif
+
 		// Both values are constants
 		if( lctx->type.dataType.IsIntegerType() ||
 			lctx->type.dataType.IsUnsignedType() )
@@ -18434,9 +18465,9 @@ void asCExprValue::SetConstantData(const asCDataType &dt, asQWORD qw)
 	// works on both big endian and little endian CPUs.
 	if (dataType.GetSizeInMemoryBytes() == 1)
 		byteValue = (asBYTE)qw;
-	if (dataType.GetSizeInMemoryBytes() == 2)
+	else if (dataType.GetSizeInMemoryBytes() == 2)
 		wordValue = (asWORD)qw;
-	if (dataType.GetSizeInMemoryBytes() == 4)
+	else if (dataType.GetSizeInMemoryBytes() == 4)
 		dwordValue = (asDWORD)qw;
 	else
 		qwordValue = qw;
@@ -18449,9 +18480,9 @@ asQWORD asCExprValue::GetConstantData()
 	// works on both big endian and little endian CPUs.
 	if (dataType.GetSizeInMemoryBytes() == 1)
 		qw = byteValue;
-	if (dataType.GetSizeInMemoryBytes() == 2)
+	else if (dataType.GetSizeInMemoryBytes() == 2)
 		qw = wordValue;
-	if (dataType.GetSizeInMemoryBytes() == 4)
+	else if (dataType.GetSizeInMemoryBytes() == 4)
 		qw = dwordValue;
 	else
 		qw = qwordValue;
