@@ -1752,9 +1752,7 @@ asCScriptNode *asCParser::ParseExprValue()
 	else if( t1.type == ttCast )
 		node->AddChildLast(ParseCast());
 	else if( IsConstant(t1.type) )
-	{
 		node->AddChildLast(ParseConstant());
-	}
 	else if( t1.type == ttOpenParenthesis)
 	{
 		GetToken(&t1);
