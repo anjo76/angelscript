@@ -6411,6 +6411,7 @@ bool TestUserLiteral()
 		TEST_FAILED;
 	}
 	Fixed32 result = *(Fixed32*)ctx->GetAddressOfReturnValue();
+	// Truncate to int to avoid unrelated precision problem
 	if (static_cast<int>(result) != 3) {
 		PRINTF("Bad result %d (integral part = %d)\n", result.value, static_cast<int>(result));
 		TEST_FAILED;
