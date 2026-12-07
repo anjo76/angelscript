@@ -290,6 +290,7 @@ bool Test()
 	CBufferedOutStream bout;
 
 	// Test a template function whose signature instantiates a template with a const sub type
+	// https://github.com/anjo76/angelscript/pull/116
 	{
 		asIScriptEngine* engine = asCreateScriptEngine();
 		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
