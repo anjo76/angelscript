@@ -289,6 +289,32 @@ bool Test()
 	COutStream out;
 	CBufferedOutStream bout;
 
+	// Test a template function whose signature instantiates a template with a const sub type
+	{
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+
+		bout.buffer = "";
+		engine->RegisterObjectType("Span<T>", 0, asOBJ_REF | asOBJ_TEMPLATE | asOBJ_NOCOUNT);
+		r = engine->RegisterGlobalFunction("Span<const T>@ view<T>(const T &in)", asFUNCTION(0), asCALL_GENERIC);
+		if( r < 0 )
+			TEST_FAILED;
+
+		asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test", "void func() { int i = 0; Span<const int>@ s = view<int>(i); }");
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		if( bout.buffer != "" )
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+
+		engine->ShutDownAndRelease();
+	}
+
 	// Test registering a template function that instantiates a template
 	// https://github.com/anjo76/angelscript/issues/110
 	{
