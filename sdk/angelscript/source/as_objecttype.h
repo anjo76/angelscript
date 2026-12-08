@@ -68,12 +68,10 @@ struct asSTypeBehaviour
 		gcReleaseAllReferences = 0;
 		templateCallback = 0;
 		getWeakRefFlag = 0;
-		literalFactory = 0;
 	}
 
 	int factory;
 	int listFactory; // Used for initialization lists only
-	int literalFactory; // Used for user literal suffixes
 	int copyfactory;
 	int construct;
 	int copyconstruct;
@@ -95,6 +93,7 @@ struct asSTypeBehaviour
 
 	asCArray<int> factories;
 	asCArray<int> constructors;
+	asCArray<int> literalFactories; // Used for user literals
 };
 
 class asCScriptEngine;

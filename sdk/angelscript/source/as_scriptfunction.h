@@ -307,6 +307,7 @@ public:
 	int       RegisterListPattern(const char *decl, asCScriptNode *listPattern);
 	int       ParseListPattern(asSListPatternNode *&target, const char *decl, asCScriptNode *listPattern);
 
+	int       GetLiteralPatternInfo(const char *decl, asCScriptNode *literalPattern, asCString &literal, bool &isPrefix, asELiteralPatternParamType &paramType) const;
 	int       RegisterLiteralPattern(const char *decl, asCScriptNode *literalPattern, asCString* outLiteral = 0, bool *outIsPrefix = 0, bool isCallback = false);
 	int       ParseLiteralPattern();
 

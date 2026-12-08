@@ -342,7 +342,7 @@ int asCScriptFunction::ParseListPattern(asSListPatternNode *&target, const char 
 	return 0;
 }
 
-int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* literalPatternNode, asCString* outLiteral, bool* outIsPrefix, bool isCallback)
+int asCScriptFunction::GetLiteralPatternInfo(const char *decl, asCScriptNode *literalPatternNode, asCString &literal, bool &isPrefix, asELiteralPatternParamType &paramType) const
 {
 	if (!literalPatternNode)
 		return asINVALID_ARG;
@@ -353,10 +353,10 @@ int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* l
 		return asINVALID_ARG;
 
 	// Extract the pattern string (strip surrounding quotes)
-	asCString literal(&decl[strNode->tokenPos + 1], strNode->tokenLength - 2);
+	literal.Assign(&decl[strNode->tokenPos + 1], strNode->tokenLength - 2);
 
 	// Check for suffix/prefix identifier
-	bool isPrefix = false;
+	isPrefix = false;
 	asCScriptNode *identNode = strNode->next;
 	if (identNode && identNode->nodeType == snIdentifier)
 	{
@@ -365,7 +365,7 @@ int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* l
 	}
 
 	// Determine parameter type from the first explicit parameter
-	asELiteralPatternParamType paramType = asLPPT_USER;
+	paramType = asLPPT_USER;
 	if (parameterTypes.GetLength() > 0)
 	{
 		const asCDataType &pt = parameterTypes[0];
@@ -378,6 +378,22 @@ int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* l
 			paramType = asLPPT_STRING;
 	}
 
+	return 0;
+}
+
+int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* literalPatternNode, asCString* outLiteral, bool* outIsPrefix, bool isCallback)
+{
+	asCString literal;
+	bool isPrefix = false;
+	asELiteralPatternParamType paramType;
+	int r = GetLiteralPatternInfo(decl, literalPatternNode, literal, isPrefix, paramType);
+	if (r < 0)
+		return r;
+
+	this->literalPattern = asNEW(asSLiteralPatternNode)(literal, paramType, isPrefix);
+	if (this->literalPattern == 0)
+		return asOUT_OF_MEMORY;
+
 	// Store in engine's maps (suffix only for now)
 	if (!isPrefix && engine)
 	{
@@ -386,16 +402,16 @@ int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* l
 			switch (paramType)
 			{
 			case asLPPT_UINT64:
-				engine->literalsCallback.suffix.uint64Literals.Insert(literal, id);
+				r = engine->literalsCallback.suffix.uint64Literals.Insert(literal, id);
 				break;
 			case asLPPT_DOUBLE:
-				engine->literalsCallback.suffix.doubleLiterals.Insert(literal, id);
+				r = engine->literalsCallback.suffix.doubleLiterals.Insert(literal, id);
 				break;
 			case asLPPT_STRING:
-				engine->literalsCallback.suffix.stringLiterals.Insert(literal, id);
+				r = engine->literalsCallback.suffix.stringLiterals.Insert(literal, id);
 				break;
 			case asLPPT_USER:
-				engine->literalsCallback.suffix.userLiterals.Insert(literal, id);
+				r = engine->literalsCallback.suffix.userLiterals.Insert(literal, id);
 				break;
 			}
 		}
@@ -404,22 +420,27 @@ int asCScriptFunction::RegisterLiteralPattern(const char* decl, asCScriptNode* l
 			switch (paramType)
 			{
 			case asLPPT_UINT64:
-				engine->literals.suffix.uint64Literals.Insert(literal, id);
+				r = engine->literals.suffix.uint64Literals.Insert(literal, id);
 				break;
 			case asLPPT_DOUBLE:
-				engine->literals.suffix.doubleLiterals.Insert(literal, id);
+				r = engine->literals.suffix.doubleLiterals.Insert(literal, id);
 				break;
 			case asLPPT_STRING:
-				engine->literals.suffix.stringLiterals.Insert(literal, id);
+				r = engine->literals.suffix.stringLiterals.Insert(literal, id);
 				break;
 			case asLPPT_USER:
-				engine->literals.suffix.userLiterals.Insert(literal, id);
+				r = engine->literals.suffix.userLiterals.Insert(literal, id);
 				break;
 			}
 		}
-	}
 
-	this->literalPattern = asNEW(asSLiteralPatternNode)(literal, paramType, isPrefix);
+		if (r < 0)
+		{
+			asDELETE(this->literalPattern, asSLiteralPatternNode);
+			this->literalPattern = 0;
+			return r;
+		}
+	}
 
 	if (outLiteral)
 		*outLiteral = literal;
@@ -2127,4 +2148,3 @@ asITypeInfo* asCScriptFunction::GetSubType(asUINT subtypeIndex) const
 }
 
 END_AS_NAMESPACE
-

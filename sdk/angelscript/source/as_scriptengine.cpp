@@ -2389,19 +2389,37 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 			return ConfigError(asINVALID_DECLARATION, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
 		}
 
-		// Don't accept duplicates
-		if( beh->literalFactory )
+		asCString literal;
+		bool isPrefix = false;
+		asELiteralPatternParamType paramType;
+		r = func.GetLiteralPatternInfo(decl, literalPattern, literal, isPrefix, paramType);
+		if (r < 0)
 		{
-			if( literalPattern )
+			if (literalPattern)
 				literalPattern->Destroy(this);
 
-			return ConfigError(asALREADY_REGISTERED, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+			return ConfigError(r, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Literal constructors can be overloaded for the distinct literal categories
+		// (integer, floating-point, string, user), but the same category and suffix
+		// must not be registered more than once for an object type.
+		for (asUINT n = 0; n < beh->literalFactories.GetLength(); n++)
+		{
+			asCScriptFunction *registered = scriptFunctions[beh->literalFactories[n]];
+			if (registered && registered->literalPattern &&
+				registered->literalPattern->patternName == literal &&
+				registered->literalPattern->paramType == paramType &&
+				registered->literalPattern->prefix == isPrefix)
+			{
+				if (literalPattern)
+					literalPattern->Destroy(this);
+
+				return ConfigError(asALREADY_REGISTERED, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+			}
 		}
 
 		func.id = AddBehaviourFunction(func, internal);
-
-		// Store the function id in the behaviour
-		beh->literalFactory = func.id;
 
 		r = scriptFunctions[func.id]->RegisterLiteralPattern(decl, literalPattern);
 
@@ -2409,7 +2427,13 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 			literalPattern->Destroy(this);
 
 		if(r < 0)
+		{
+			scriptFunctions[func.id]->ReleaseInternal();
 			return ConfigError(r, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Keep all literal constructor overloads associated with the object type
+		beh->literalFactories.PushLast(func.id);
 	}
 	else if( behaviour == asBEHAVE_LITERAL_CALLBACK )
 	{
@@ -7189,4 +7213,3 @@ asSNameSpace *asCScriptEngine::GetParentNameSpace(asSNameSpace *ns) const
 }
 
 END_AS_NAMESPACE
-
