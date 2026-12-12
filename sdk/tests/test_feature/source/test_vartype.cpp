@@ -280,6 +280,27 @@ bool Test()
 	asIScriptModule *mod = 0;
 	asIScriptContext *ctx = 0;
 
+	// Test attempt to declare function with variadic args in script
+	// https://github.com/anjo76/angelscript/issues/117
+	{
+		engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		mod = engine->GetModule(0, asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("script", "void a(int ...) {}");
+		r = mod->Build();
+		if( r >= 0 )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+		if (bout.buffer != "script (1, 1) : Error   : Variadic arguments are not supported in script functions\n")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}		
+	}
+
 	// Test passing null to a variadic function
 	// https://github.com/anjo76/angelscript/issues/76
 	{

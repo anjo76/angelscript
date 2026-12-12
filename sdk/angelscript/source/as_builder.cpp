@@ -5094,6 +5094,11 @@ void asCBuilder::GetParsedFunctionDetails(asCScriptNode *node, asCScriptCode *fi
 	asCScriptNode *c = n->next->firstChild;
 	while( c )
 	{
+		if( c->nodeType == snVariadic )
+		{
+			WriteError(TXT_VARIADIC_NOT_SUPPORTED_IN_SCRIPT, file, c);
+			break;
+		}
 		count++;
 		c = c->next->next;
 		if( c && c->nodeType == snIdentifier )
@@ -5110,6 +5115,8 @@ void asCBuilder::GetParsedFunctionDetails(asCScriptNode *node, asCScriptCode *fi
 	n = n->next->firstChild;
 	while( n )
 	{
+		if( n->nodeType == snVariadic )
+			break;
 		asETypeModifiers inOutFlag;
 		asCDataType type = CreateDataTypeFromNode(n, file, implicitNamespace, false, objType);
 		type = ModifyDataTypeFromNode(type, n->next, file, &inOutFlag, 0);
