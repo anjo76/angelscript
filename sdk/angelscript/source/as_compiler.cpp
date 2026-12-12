@@ -14795,6 +14795,24 @@ int asCCompiler::CompileExpressionPostOp(asCScriptNode *node, asCExprContext *ct
 							msg.Format(TXT_PROTECTED_PROP_ACCESS_s, name.AddressOf());
 						Error(msg, node);
 					}
+					else if( prop->isPrivate && prop->isInherited && outFunc && outFunc->objectType == ctx->type.dataType.GetTypeInfo() )
+					{
+						if( engine->ep.privatePropAsProtected )
+						{
+							// The application is allowing inherited classes to access private properties of the parent
+							// class. This option is allowed to provide backwards compatibility with pre-2.30.0 versions
+							// as it was how the compiler behaved earlier.
+							asCString msg;
+							msg.Format(TXT_ACCESSING_PRIVATE_PROP_s, name.AddressOf());
+							Warning(msg, node);
+						}
+						else
+						{
+							asCString msg;
+							msg.Format(TXT_INHERITED_PRIVATE_PROP_ACCESS_s, name.AddressOf());
+							Error(msg, node);
+						}
+					}
 
 					// Adjust the pointer for composite member
 					// This must always be done even if the offset is 0 because the asCWriter needs the meta data in ADDSi to identify the composite property
