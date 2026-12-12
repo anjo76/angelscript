@@ -2178,13 +2178,17 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 	asCScriptFunction func(this, 0, asFUNC_DUMMY);
 
 	bool expectListPattern = behaviour == asBEHAVE_LIST_FACTORY || behaviour == asBEHAVE_LIST_CONSTRUCT;
+	bool expectLiteralPattern = behaviour == asBEHAVE_LITERAL_CONSTRUCT || behaviour == asBEHAVE_LITERAL_CALLBACK;
 	asCScriptNode *listPattern = 0;
+	asCScriptNode* literalPattern = 0;
 	asCBuilder bld(this, 0);
-	r = bld.ParseFunctionDeclaration(objectType, decl, &func, true, &internal.paramAutoHandles, &internal.returnAutoHandle, 0, expectListPattern ? &listPattern : 0);
+	r = bld.ParseFunctionDeclaration(objectType, decl, &func, true, &internal.paramAutoHandles, &internal.returnAutoHandle, 0, expectListPattern ? &listPattern : 0, expectLiteralPattern ? &literalPattern : 0);
 	if( r < 0 )
 	{
 		if( listPattern )
 			listPattern->Destroy(this);
+		if ( literalPattern )
+			literalPattern->Destroy(this);
 		return ConfigError(asINVALID_DECLARATION, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
 	}
 	func.name.Format("$beh%d", behaviour);
@@ -2350,6 +2354,118 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 			listPattern->Destroy(this);
 
 		if( r < 0 )
+			return ConfigError(r, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+	}
+	else if( behaviour == asBEHAVE_LITERAL_CONSTRUCT )
+	{
+		func.name = "$literal";
+
+		// Verify that the return type is void
+		if (func.returnType != asCDataType::CreatePrimitive(ttVoid, false))
+		{
+			if (literalPattern)
+				literalPattern->Destroy(this);
+
+			return ConfigError(asINVALID_DECLARATION, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Verify that it is a value type
+		if (!(func.objectType->flags & asOBJ_VALUE))
+		{
+			if (literalPattern)
+				literalPattern->Destroy(this);
+
+			WriteMessage("", 0, 0, asMSGTYPE_ERROR, TXT_ILLEGAL_BEHAVIOUR_FOR_TYPE);
+			return ConfigError(asILLEGAL_BEHAVIOUR_FOR_TYPE, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Verify the parameters: exactly 1 parameter
+		if (func.parameterTypes.GetLength() != 1)
+		{
+			if (literalPattern)
+				literalPattern->Destroy(this);
+
+			WriteMessage("", 0, 0, asMSGTYPE_ERROR, TXT_LITERAL_CONSTRUCT_MUST_HAVE_EXACTLY_1_PARAM);
+			return ConfigError(asINVALID_DECLARATION, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		asCString literal;
+		bool isPrefix = false;
+		asELiteralPatternParamType paramType;
+		r = func.GetLiteralPatternInfo(decl, literalPattern, literal, isPrefix, paramType);
+		if (r < 0)
+		{
+			if (literalPattern)
+				literalPattern->Destroy(this);
+
+			return ConfigError(r, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Literal constructors can be overloaded for the distinct literal categories
+		// (integer, floating-point, string, user), but the same category and suffix
+		// must not be registered more than once for an object type.
+		for (asUINT n = 0; n < beh->literalFactories.GetLength(); n++)
+		{
+			asCScriptFunction *registered = scriptFunctions[beh->literalFactories[n]];
+			if (registered && registered->literalPattern &&
+				registered->literalPattern->patternName == literal &&
+				registered->literalPattern->paramType == paramType &&
+				registered->literalPattern->prefix == isPrefix)
+			{
+				if (literalPattern)
+					literalPattern->Destroy(this);
+
+				return ConfigError(asALREADY_REGISTERED, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+			}
+		}
+
+		func.id = AddBehaviourFunction(func, internal);
+
+		r = scriptFunctions[func.id]->RegisterLiteralPattern(decl, literalPattern);
+
+		if (literalPattern)
+			literalPattern->Destroy(this);
+
+		if(r < 0)
+		{
+			scriptFunctions[func.id]->ReleaseInternal();
+			return ConfigError(r, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Keep all literal constructor overloads associated with the object type
+		beh->literalFactories.PushLast(func.id);
+	}
+	else if( behaviour == asBEHAVE_LITERAL_CALLBACK )
+	{
+		func.name = "$literalCallback";
+
+		// Verify that the return type is bool
+		if (func.returnType != asCDataType::CreatePrimitive(ttBool, false))
+		{
+			if (literalPattern)
+				literalPattern->Destroy(this);
+
+			return ConfigError(asINVALID_DECLARATION, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		// Verify that it is a value type
+		if (!(func.objectType->flags & asOBJ_VALUE))
+		{
+			if (literalPattern)
+				literalPattern->Destroy(this);
+
+			WriteMessage("", 0, 0, asMSGTYPE_ERROR, TXT_ILLEGAL_BEHAVIOUR_FOR_TYPE);
+			return ConfigError(asILLEGAL_BEHAVIOUR_FOR_TYPE, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+		}
+
+		func.id = AddBehaviourFunction(func, internal);
+
+		r = scriptFunctions[func.id]->RegisterLiteralPattern(decl, literalPattern, 0, 0, true);
+
+		if (literalPattern)
+			literalPattern->Destroy(this);
+
+		if(r < 0)
 			return ConfigError(r, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
 	}
 	else if( behaviour == asBEHAVE_FACTORY || behaviour == asBEHAVE_LIST_FACTORY )
@@ -6182,7 +6298,7 @@ int asCScriptEngine::RegisterFuncdef(const char *decl)
 
 	asCBuilder bld(this, 0);
 	asCObjectType *parentClass = 0;
-	int r = bld.ParseFunctionDeclaration(0, decl, func, false, 0, 0, defaultNamespace, 0, &parentClass);
+	int r = bld.ParseFunctionDeclaration(0, decl, func, false, 0, 0, defaultNamespace, 0, 0, &parentClass);
 	if( r < 0 )
 	{
 		// Set as dummy function before deleting
@@ -7102,4 +7218,3 @@ asSNameSpace *asCScriptEngine::GetParentNameSpace(asSNameSpace *ns) const
 }
 
 END_AS_NAMESPACE
-
