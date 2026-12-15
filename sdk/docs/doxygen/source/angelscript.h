@@ -1949,6 +1949,7 @@ public:
 	//! \param[in] useOnlyImplicitCast If only the implicit reference cast operators should be used.
 	//! \return A negative value on error
 	//! \retval asINVALID_ARG A null pointer was supplied
+	//! \retval asERROR The cast failed to execute
 	//!
 	//! This method is used to cast an pointer to a different type. While both the new 
 	//! and old pointers are expected to refer to the same instance, the address of the 

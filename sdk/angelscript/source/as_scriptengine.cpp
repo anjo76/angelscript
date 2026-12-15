@@ -5453,17 +5453,22 @@ int asCScriptEngine::RefCastObject(void *obj, asITypeInfo *fromType, asITypeInfo
 	// One last chance if the object has a void opCast(?&out) behaviour
 	if( universalCastFunc )
 	{
-		// TODO: Add proper error handling
 		asIScriptContext *ctx = RequestContext();
+		if( ctx == 0 )
+			return asERROR;
+
 		ctx->Prepare(universalCastFunc);
 		ctx->SetObject(obj);
 		ctx->SetArgVarType(0, newPtr, toType->GetTypeId() | asTYPEID_OBJHANDLE);
-		ctx->Execute();
+		int r = ctx->Execute();
 		ReturnContext(ctx);
 
 		// The opCast(?&out) method already incremented the
 		// refCount so there is no need to do it manually
-		return asSUCCESS;
+		if( r == asEXECUTION_FINISHED )
+			return asSUCCESS;
+		else
+			return asERROR;
 	}
 
 	// For script classes and interfaces there is a quick route

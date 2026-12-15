@@ -162,12 +162,47 @@ B* scriptRefCast(A* a)
 	return b;
 }
 
+struct A {};
+struct B {};
+void A_opCast(asIScriptGeneric *gen)
+{
+	*static_cast<void**>(gen->GetArgAddress(0)) = 0;
+}
+// A context pool that has nothing to give.
+asIScriptContext *RequestContext(asIScriptEngine *engine, void *)
+{
+	// Workaround: never return null, fall back to a new context instead
+	// return engine->CreateContext();
+	return 0;
+}
+void ReturnContext(asIScriptEngine *, asIScriptContext *ctx, void *) { ctx->Release(); }
+
 bool Test()
 {
 	bool fail = false;
 	int r = 0;
 	COutStream out;
 	CBufferedOutStream bout;
+
+	// Test ref cast on null context
+	// https://gamedev.net/forums/topic/720580-refcastobject-dereferences-a-null-context-when-the-request-context-callback-returns-null/
+	{
+		asIScriptEngine *engine = asCreateScriptEngine();
+		engine->RegisterObjectType("A", 0, asOBJ_REF | asOBJ_NOCOUNT);
+		engine->RegisterObjectType("B", 0, asOBJ_REF | asOBJ_NOCOUNT);
+		engine->RegisterObjectMethod("A", "void opCast(?&out)", asFUNCTION(A_opCast), asCALL_GENERIC);
+
+		// The request context callback has no context to give (returns null)
+		engine->SetContextCallbacks(RequestContext, ReturnContext, 0);
+
+		A a;
+		void *result = 0;
+		int r = engine->RefCastObject(&a, engine->GetTypeInfoByName("A"), engine->GetTypeInfoByName("B"), &result);
+		if( r >= 0 )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+	}
 
 	// Test simple ref cast
 	{
