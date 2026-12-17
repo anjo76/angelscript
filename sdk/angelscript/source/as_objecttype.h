@@ -93,6 +93,7 @@ struct asSTypeBehaviour
 
 	asCArray<int> factories;
 	asCArray<int> constructors;
+	asCArray<int> literalFactories; // Used for user literals
 };
 
 class asCScriptEngine;
