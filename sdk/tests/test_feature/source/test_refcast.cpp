@@ -169,7 +169,7 @@ void A_opCast(asIScriptGeneric *gen)
 	*static_cast<void**>(gen->GetArgAddress(0)) = 0;
 }
 // A context pool that has nothing to give.
-asIScriptContext *RequestContext(asIScriptEngine *engine, void *)
+asIScriptContext *RequestContext(asIScriptEngine * /*engine*/, void *)
 {
 	// Workaround: never return null, fall back to a new context instead
 	// return engine->CreateContext();
@@ -184,6 +184,48 @@ bool Test()
 	COutStream out;
 	CBufferedOutStream bout;
 
+	// Test ref cast with opCast written in script
+	// https://github.com/anjo76/angelscript/issues/120
+	{
+		asIScriptEngine *engine = asCreateScriptEngine();
+
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		RegisterStdString(engine);
+		RegisterScriptArray(engine, false);
+		RegisterScriptDictionary(engine);
+
+		asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test", R"(
+class target {}
+class source { target@ opImplCast() { return target(); } }
+void main() 
+{
+	source s;
+	dictionary d;
+	d.set('k', @s);
+	target@ t;
+	d.get('k', @t);
+}
+			)");
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		r = ExecuteString(engine, "main()", mod);
+		if( r != asEXECUTION_FINISHED )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+
+		if( bout.buffer != "" )
+		{
+			printf("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
 	// Test ref cast on null context
 	// https://gamedev.net/forums/topic/720580-refcastobject-dereferences-a-null-context-when-the-request-context-callback-returns-null/
 	{
@@ -197,7 +239,7 @@ bool Test()
 
 		A a;
 		void *result = 0;
-		int r = engine->RefCastObject(&a, engine->GetTypeInfoByName("A"), engine->GetTypeInfoByName("B"), &result);
+		r = engine->RefCastObject(&a, engine->GetTypeInfoByName("A"), engine->GetTypeInfoByName("B"), &result);
 		if( r >= 0 )
 			TEST_FAILED;
 
