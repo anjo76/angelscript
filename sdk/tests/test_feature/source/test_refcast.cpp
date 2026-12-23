@@ -184,6 +184,63 @@ bool Test()
 	COutStream out;
 	CBufferedOutStream bout;
 
+	// Test implicit cast when passing object to a handle reference parameter
+	// https://github.com/anjo76/angelscript/issues/119
+	{
+		asIScriptEngine *engine = asCreateScriptEngine();
+
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		RegisterStdString(engine);
+		RegisterScriptArray(engine, false);
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+
+		asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test", R"(
+class value {
+	int tag = 111;
+	string name = "a value";
+}
+class point {
+	int tag = 222;
+	value@ opImplCast() {
+		//print("opImplCast called\n"); // never printed
+		return value();
+	}
+}
+int f(value@ const &in v) { return v.tag; }
+void main() {
+	point p;
+	//print("f(p): " + f(p) + "\n"); // 222, expected 111
+	assert( f(p) == 111 );
+
+	array<value@> list;
+	list.insertLast(p);
+	//print("list[0].tag: " + list[0].tag + "\n"); // 222, expected 111
+	//print("list[0].name: " + list[0].name + "\n"); // crash: point has no name
+
+	assert( list[0].tag == 111 );
+	assert( list[0].name == "a value" );
+}
+			)");
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		r = ExecuteString(engine, "main()", mod);
+		if( r != asEXECUTION_FINISHED )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+
+		if( bout.buffer != "" )
+		{
+			printf("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
 	// Test ref cast with opCast written in script
 	// https://github.com/anjo76/angelscript/issues/120
 	{

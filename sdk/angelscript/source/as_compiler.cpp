@@ -1894,9 +1894,10 @@ int asCCompiler::PrepareArgument(asCDataType *paramType, asCExprContext *ctx, as
 					{
 						// Make a refCopy into a local handle variable
 						// Allocate a handle variable
-						dt.MakeHandle(true);
-						dt.MakeReadOnly(false);
-						offset = AllocateVariableNotIn(dt, true, false, ctx);
+						asCDataType varType = ctx->type.dataType;
+						varType.MakeHandle(true);
+						varType.MakeReadOnly(false);
+						offset = AllocateVariableNotIn(varType, true, false, ctx);
 
 						// Copy the handle
 						Dereference(ctx, true);
@@ -1912,7 +1913,7 @@ int asCCompiler::PrepareArgument(asCDataType *paramType, asCExprContext *ctx, as
 						if( ctx->type.isTemporary )
 							ReleaseTemporaryVariable(ctx->type.stackOffset, &ctx->bc);
 
-						ctx->type.SetVariable(dt, offset, true);
+						ctx->type.SetVariable(varType, offset, true);
 					}
 
 					// Even though the parameter expects a reference, it is only meant to be
