@@ -45,63 +45,61 @@ bool Test()
 	bool fail = false;
 	int r;
 	COutStream out;
+	CBufferedOutStream bout;
 	asIScriptContext *ctx;
 
- 	asIScriptEngine *engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
-
-	engine->SetMessageCallback(asMETHOD(COutStream,Callback), &out, asCALL_THISCALL);
-	RegisterScriptArray(engine, true);
-	RegisterStdString(engine);
-	engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
-	engine->RegisterGlobalFunction("void print(int)", asFUNCTION(print_generic), asCALL_GENERIC);
-	engine->RegisterGlobalFunction("void print(const string &in)", asFUNCTION(print_generic), asCALL_GENERIC);
-
-	asIScriptModule *mod = engine->GetModule(0, asGM_ALWAYS_CREATE);
-	mod->AddScriptSection(TESTNAME, script1, strlen(script1), 0);
-	r = mod->Build();
-	if( r < 0 )
+	// Test default opAssign when member has an opAssign taking reference to handle
+	// Reported by Patrick Jeeves
 	{
-		TEST_FAILED;
-		PRINTF("%s: Failed to compile the script\n", TESTNAME);
+		asIScriptEngine *engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
+
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream,Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+
+		asIScriptModule *mod = engine->GetModule(0, asGM_ALWAYS_CREATE);
+		mod->AddScriptSection(TESTNAME, R"(
+     class M { int a = 1; int b = 2; M@ opAssign(M@ &in o) { if (o !is null) a = o.a; return this; } }
+     class C { M m; }
+     int Run() { C c; C d; d.m.a = 7; c = d; return c.m.a; }
+			)", 0, 0);
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		ctx = engine->CreateContext();
+		r = ExecuteString(engine, "assert( Run() == 7 );", mod, ctx);
+		if( r != asEXECUTION_FINISHED )
+		{
+			if( r == asEXECUTION_EXCEPTION )
+				PRINTF("%s\n", GetExceptionInfo(ctx).c_str());
+			TEST_FAILED;
+		}
+		ctx->Release();
+
+		engine->ShutDownAndRelease();
+
+		if(bout.buffer != "")
+		{
+			TEST_FAILED;
+			PRINTF("%s\n", bout.buffer.c_str());
+		}
 	}
 
-	ctx = engine->CreateContext();
-	r = ExecuteString(engine, "main()", mod, ctx);
-	if( r != asEXECUTION_FINISHED )
+	// Basic test for assignment operators
 	{
-		if( r == asEXECUTION_EXCEPTION )
-			PRINTF("%s", GetExceptionInfo(ctx).c_str());
+ 		asIScriptEngine *engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
 
-		PRINTF("%s: Failed to execute script\n", TESTNAME);
-		TEST_FAILED;
-	}
-	if( ctx ) ctx->Release();
+		engine->SetMessageCallback(asMETHOD(COutStream,Callback), &out, asCALL_THISCALL);
+		RegisterScriptArray(engine, true);
+		RegisterStdString(engine);
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+		engine->RegisterGlobalFunction("void print(int)", asFUNCTION(print_generic), asCALL_GENERIC);
+		engine->RegisterGlobalFunction("void print(const string &in)", asFUNCTION(print_generic), asCALL_GENERIC);
 
-	{
-		const char *script =
-			"class CTest \n"
-			"{ \n"
-			"	string name; \n"
-			"	 \n"
-			"   CTest() { name = 'temp'; print('CTest::CTest() for ' + name + '\\n'); } \n"
-			"	CTest(string s) { name = s; print('CTest::CTest() for ' + name + '\\n'); } \n"
-			"	~CTest(){ print('CTest::~CTest() for ' + name + '\\n'); } \n"
-			"	 \n"
-		//	"   CTest @opAssign(const CTest &in o) { print('CTest::opAssign(), ' + name + ' becomes ' + o.name + '\\n'); name = o.name; return this; } \n"
-			"	void test(){ print('CTest::test() for ' + name + '\\n'); } \n"
-			"} \n"
-			"void test() \n"
-			"{ \n"
-			"	CTest t1('Ent1'); \n"
-			"	CTest t2('Ent2'); \n"
-			"	 \n"
-			"	t1.test(); \n"
-			"	t2.test(); \n"
-			"	 \n"
-			"	t2 = t1; \n"
-			"} \n";
-
-		mod->AddScriptSection(TESTNAME, script);
+		asIScriptModule *mod = engine->GetModule(0, asGM_ALWAYS_CREATE);
+		mod->AddScriptSection(TESTNAME, script1, strlen(script1), 0);
 		r = mod->Build();
 		if( r < 0 )
 		{
@@ -109,26 +107,71 @@ bool Test()
 			PRINTF("%s: Failed to compile the script\n", TESTNAME);
 		}
 
-		r = ExecuteString(engine, "test()", mod);
+		ctx = engine->CreateContext();
+		r = ExecuteString(engine, "main()", mod, ctx);
 		if( r != asEXECUTION_FINISHED )
 		{
+			if( r == asEXECUTION_EXCEPTION )
+				PRINTF("%s", GetExceptionInfo(ctx).c_str());
+
+			PRINTF("%s: Failed to execute script\n", TESTNAME);
 			TEST_FAILED;
 		}
+		if( ctx ) ctx->Release();
 
-		// There shouldn't be any temporary variable created for the assignment
-		if( buffer != "CTest::CTest() for Ent1\n"
-		              "CTest::CTest() for Ent2\n"
-		              "CTest::test() for Ent1\n"
-		              "CTest::test() for Ent2\n"
-		              "CTest::~CTest() for Ent1\n"
-		              "CTest::~CTest() for Ent1\n" )
 		{
-			PRINTF("%s", buffer.c_str());
-			TEST_FAILED;
-		}
-	}
+			const char *script =
+				"class CTest \n"
+				"{ \n"
+				"	string name; \n"
+				"	 \n"
+				"   CTest() { name = 'temp'; print('CTest::CTest() for ' + name + '\\n'); } \n"
+				"	CTest(string s) { name = s; print('CTest::CTest() for ' + name + '\\n'); } \n"
+				"	~CTest(){ print('CTest::~CTest() for ' + name + '\\n'); } \n"
+				"	 \n"
+			//	"   CTest @opAssign(const CTest &in o) { print('CTest::opAssign(), ' + name + ' becomes ' + o.name + '\\n'); name = o.name; return this; } \n"
+				"	void test(){ print('CTest::test() for ' + name + '\\n'); } \n"
+				"} \n"
+				"void test() \n"
+				"{ \n"
+				"	CTest t1('Ent1'); \n"
+				"	CTest t2('Ent2'); \n"
+				"	 \n"
+				"	t1.test(); \n"
+				"	t2.test(); \n"
+				"	 \n"
+				"	t2 = t1; \n"
+				"} \n";
 
-	engine->Release();
+			mod->AddScriptSection(TESTNAME, script);
+			r = mod->Build();
+			if( r < 0 )
+			{
+				TEST_FAILED;
+				PRINTF("%s: Failed to compile the script\n", TESTNAME);
+			}
+
+			r = ExecuteString(engine, "test()", mod);
+			if( r != asEXECUTION_FINISHED )
+			{
+				TEST_FAILED;
+			}
+
+			// There shouldn't be any temporary variable created for the assignment
+			if( buffer != "CTest::CTest() for Ent1\n"
+						  "CTest::CTest() for Ent2\n"
+						  "CTest::test() for Ent1\n"
+						  "CTest::test() for Ent2\n"
+						  "CTest::~CTest() for Ent1\n"
+						  "CTest::~CTest() for Ent1\n" )
+			{
+				PRINTF("%s", buffer.c_str());
+				TEST_FAILED;
+			}
+		}
+
+		engine->Release();
+	}
 
 	// Success
 	return fail;

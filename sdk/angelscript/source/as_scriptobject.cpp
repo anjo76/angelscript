@@ -901,6 +901,7 @@ asCScriptObject &asCScriptObject::operator=(const asCScriptObject &other)
 // internal
 int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_objType)
 {
+	int r = 0;
 	if( other != this )
 	{
 		if( !other->objType->DerivesFrom(in_objType) )
@@ -920,7 +921,11 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 			// If derived, use the base class' assignment operator to copy the inherited
 			// properties. Then only copy new properties for the derived class
 			if( in_objType->derivedFrom )
-				CopyFromAs(other, in_objType->derivedFrom);
+			{
+				r = CopyFromAs(other, in_objType->derivedFrom);
+				if( r < 0 )
+					return r;
+			}
 			
 			for( asUINT n = in_objType->derivedFrom ? in_objType->derivedFrom->properties.GetLength() : 0; 
 			     n < in_objType->properties.GetLength(); 
@@ -934,9 +939,11 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 					if( !prop->type.IsObjectHandle() )
 					{
 						if( prop->type.IsReference() || (prop->type.GetTypeInfo()->flags & asOBJ_REF) )
-							CopyObject(*src, *dst, CastToObjectType(prop->type.GetTypeInfo()), engine);
+							r = CopyObject(*src, *dst, CastToObjectType(prop->type.GetTypeInfo()), engine);
 						else
-							CopyObject(src, dst, CastToObjectType(prop->type.GetTypeInfo()), engine);
+							r = CopyObject(src, dst, CastToObjectType(prop->type.GetTypeInfo()), engine);
+						if( r < 0 )
+							return r;
 					}
 					else
 						CopyHandle((asPWORD*)src, (asPWORD*)dst, CastToObjectType(prop->type.GetTypeInfo()), engine);
@@ -945,11 +952,11 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 				{
 					asCScriptFunction **dst = (asCScriptFunction**)(((char*)this) + prop->byteOffset);
 					asCScriptFunction **src = (asCScriptFunction**)(const_cast<char*>((const char*)other) + prop->byteOffset);
+					if (*src)
+						(*src)->AddRef();
 					if (*dst)
 						(*dst)->Release();
 					*dst = *const_cast<asCScriptFunction**>(src);
-					if (*dst)
-						(*dst)->AddRef();
 				}
 				else
 				{
@@ -963,7 +970,6 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 		{
 			// Reuse the active context or create a new one to call the script class' opAssign method
 			asIScriptContext *ctx = 0;
-			int r = 0;
 			bool isNested = false;
 
 			ctx = asGetActiveContext();
@@ -983,7 +989,7 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 					return asERROR;
 			}
 
-			r = ctx->Prepare(engine->scriptFunctions[in_objType->beh.copy]);
+			r = ctx->Prepare(func);
 			if( r < 0 )
 			{
 				if( isNested )
@@ -993,7 +999,16 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 				return r;
 			}
 
-			r = ctx->SetArgAddress(0, const_cast<asCScriptObject*>(other));
+			int typeId; asDWORD flags;
+			func->GetParam(0, &typeId, &flags);
+			if( (typeId & asTYPEID_OBJHANDLE) && (flags & asTM_INREF) )
+			{
+				// The function expects a reference to a handle, so put the object in a pointer and send the reference to the pointer
+				const asCScriptObject *handle = const_cast<asCScriptObject *>(other);
+				r = ctx->SetArgAddress(0, &handle);
+			}
+			else
+				r = ctx->SetArgAddress(0, const_cast<asCScriptObject*>(other));
 			asASSERT( r >= 0 );
 			r = ctx->SetObject(this);
 			asASSERT( r >= 0 );
@@ -1104,7 +1119,7 @@ void asCScriptObject::FreeObject(void *ptr, asCObjectType *in_objType, asCScript
 	}
 }
 
-void asCScriptObject::CopyObject(const void *src, void *dst, asCObjectType *in_objType, asCScriptEngine *engine)
+int asCScriptObject::CopyObject(const void *src, void *dst, asCObjectType *in_objType, asCScriptEngine *engine)
 {
 	int funcIndex = in_objType->beh.copy;
 	if( funcIndex )
@@ -1116,11 +1131,12 @@ void asCScriptObject::CopyObject(const void *src, void *dst, asCObjectType *in_o
 		{
 			// Call the script class' opAssign method
 			asASSERT(in_objType->flags & asOBJ_SCRIPT_OBJECT );
-			reinterpret_cast<asCScriptObject*>(dst)->CopyFrom(reinterpret_cast<const asCScriptObject*>(src));
+			return reinterpret_cast<asCScriptObject*>(dst)->CopyFrom(reinterpret_cast<const asCScriptObject*>(src));
 		}
 	}
 	else if( in_objType->size && (in_objType->flags & asOBJ_POD) )
 		memcpy(dst, src, in_objType->size);
+	return asSUCCESS;
 }
 
 void asCScriptObject::CopyHandle(asPWORD *src, asPWORD *dst, asCObjectType *in_objType, asCScriptEngine *engine)
