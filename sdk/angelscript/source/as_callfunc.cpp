@@ -942,18 +942,6 @@ int CallSystemFunction(int id, asCContext *context)
 	const asUINT cleanCount = sysFunc->cleanArgs.GetLength();
 	if( cleanCount )
 	{
-		args = context->m_regs.stackPointer;
-
-		// Skip the hidden argument for the return pointer
-		// TODO: runtime optimize: This check and increment should have been done in PrepareSystemFunction
-		if( descr->DoesReturnOnStack() )
-			args += AS_PTR_SIZE;
-
-		// Skip the object pointer on the stack
-		// TODO: runtime optimize: This check and increment should have been done in PrepareSystemFunction
-		if( callConv >= ICC_THISCALL && sysFunc->auxiliary == 0 )
-			args += AS_PTR_SIZE;
-
 		asSSystemFunctionInterface::SClean *clean = sysFunc->cleanArgs.AddressOf();
 		for( asUINT n = 0; n < cleanCount; n++, clean++ )
 		{
