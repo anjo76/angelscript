@@ -60,6 +60,11 @@ void CScriptString::Release() const
 		delete this;
 }
 
+int CScriptString::GetRefCount() const
+{
+	return refCount;
+}
+
 static void StringRelease_Generic(asIScriptGeneric *gen)
 {
 	CScriptString *thisPointer = (CScriptString*)gen->GetObject();

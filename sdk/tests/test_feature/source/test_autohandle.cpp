@@ -54,6 +54,18 @@ public:
 	CScriptString *str;
 };
 
+class Wrapper
+{
+public:
+	void aSetString(A* a, CScriptString* s)
+	{
+		// The autohandle will decrement the refcount of the argument
+		a->str->Release();
+		s->AddRef();
+		a->str = s;
+	}
+};
+
 bool Test()
 {
 	RET_ON_MAX_PORT
@@ -93,6 +105,20 @@ bool Test()
 
 	r = ExecuteString(engine, "string @s = a.getString()");
 	if( r != asEXECUTION_FINISHED )
+	{
+		TEST_FAILED;
+	}
+
+	// Test autohandle with asCALL_THISCALL_OBJFIRST
+	Wrapper wrapper;
+	r = engine->RegisterObjectMethod("A", "void setString(string@+) const", asMETHOD(Wrapper, aSetString), asCALL_THISCALL_OBJFIRST, &wrapper); assert(r >= 0);
+	r = ExecuteString(engine, "a.setString('hi')");
+	if ( r != asEXECUTION_FINISHED )
+	{
+		TEST_FAILED;
+	}
+
+	if ( a.str->GetRefCount() != 1 )
 	{
 		TEST_FAILED;
 	}
