@@ -43,10 +43,59 @@ void print_generic(asIScriptGeneric *gen)
 bool Test()
 {
 	bool fail = false;
-	int r;
+	int r = 0;
 	COutStream out;
 	CBufferedOutStream bout;
 	asIScriptContext *ctx;
+
+	// Test default opAssign when member has no valid copy operator
+	// Reported by Patrick Jeeves
+	{
+		asIScriptEngine *engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
+
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream,Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+
+		asIScriptModule *mod = engine->GetModule(0, asGM_ALWAYS_CREATE);
+		mod->AddScriptSection(TESTNAME, R"(
+     class B { void opAssign(int v) {} }  // hides the default opAssign for B
+     class M : B {}
+     class H { M m; }
+     int Run() { H a; H b; a = b; return 0; }
+			)", 0, 0);
+		r = mod->Build();
+		if( r >= 0 )
+			TEST_FAILED;
+
+		if(bout.buffer != "TestAssign (5, 6) : Info    : Compiling int Run()\n"
+						  "TestAssign (5, 30) : Error   : No appropriate opAssign method found in 'H' for value assignment\n")
+		{
+			TEST_FAILED;
+			PRINTF("%s\n", bout.buffer.c_str());
+		}
+
+		mod->AddScriptSection(TESTNAME, R"(
+     class B { void opAssign(int v) {} }  // hides the default opAssign for B
+     class M : B {}
+     class H { M m; }
+			)", 0, 0);
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		// Test copying from application, should also fail as the default opAssign for H is not valid
+		asIScriptObject *obj1 = (asIScriptObject*)engine->CreateScriptObject(mod->GetTypeInfoByName("H"));
+		asIScriptObject *obj2 = (asIScriptObject*)engine->CreateScriptObject(mod->GetTypeInfoByName("H"));
+		r = engine->AssignScriptObject(obj1, obj2, mod->GetTypeInfoByName("H"));
+		if( r != asNOT_SUPPORTED )
+			TEST_FAILED;
+		obj1->Release();
+		obj2->Release();
+
+		engine->ShutDownAndRelease();
+	}
 
 	// Test default opAssign when member has an opAssign taking reference to handle
 	// Reported by Patrick Jeeves

@@ -3917,125 +3917,185 @@ void asCBuilder::CompileClasses(asUINT numTempl)
 
 	if( numErrors > 0 ) return;
 
-	// Iterate through classes and verify if any automatically generated copy constructor can really be compiled,
-	// i.e. all members and the base class can be copied. If not, then remove the auto generated copy constructor 
+	// Iterate through classes and verify if any automatically generated copy constructor and assignment operator can really be compiled,
+	// i.e. all members and the base class can be copied. If not, then remove the auto generated copy constructor and assignment operator
 	// so it will not be compiled. This is done here when it is known the order of class inheritance, and all classes
 	// have received their members from mixins, etc.
-	for (n = 0; n < classDeclarations.GetLength(); n++)
+	asCArray<asITypeInfo *> pendingValidations;
+	for( n = 0; n < classDeclarations.GetLength(); n++ )
 	{
-		sClassDeclaration* decl = classDeclarations[n];
-		if (decl->isExistingShared)
+		sClassDeclaration *decl = classDeclarations[n];
+		if( decl->isExistingShared )
 			continue;
-
-		asCObjectType* ot = CastToObjectType(decl->typeInfo);
-		if (ot == 0 || ot->beh.copyconstruct == 0)
+		asCObjectType *ot = CastToObjectType(decl->typeInfo);
+		if( ot == 0 || (ot->beh.copyconstruct == 0 && ot->beh.copy == 0) )
 			continue;
+		pendingValidations.PushLast(classDeclarations[n]->typeInfo);
+	}
 
-		// Find the sFunctionDescriptor to determine if the copy constructor is auto generated or not
-		asUINT funcDesc = asUINT(-1);
-		for (asUINT d = 0; d < functions.GetLength(); d++)
-			if (functions[d] && functions[d]->funcId == ot->beh.copyconstruct)
-			{
-				funcDesc = d;
-				break;
-			}
-
-		if (funcDesc != asUINT(-1) && functions[funcDesc]->node == 0)
+	while( pendingValidations.GetLength() )
+	{
+		for( n = 0; n < classDeclarations.GetLength(); n++ )
 		{
-			// The copy constructor is auto generated. Check if all members and base class can be copied
-			bool canBeCopied = true;
-			asCScriptFunction *func = engine->scriptFunctions[ot->beh.copyconstruct];
-			asCObjectType* objType = func->objectType;
-			if (objType->derivedFrom)
-			{
-				if (objType->derivedFrom->beh.copyconstruct == 0 &&
-					(objType->derivedFrom->beh.construct == 0 || objType->derivedFrom->beh.copy == 0))
-					canBeCopied = false;
-				else
-				{
-					// The base class can be copied. Check if it can be done from a const object
-					// TODO: Should allow it anyway, but the copy constructor should be generated as taking a non-const reference
-					asCScriptFunction* baseFunc = engine->scriptFunctions[objType->derivedFrom->beh.copyconstruct];
-					if (baseFunc && !baseFunc->parameterTypes[0].IsObjectConst())
-						canBeCopied = false;
-					else if (!baseFunc)
-					{
-						baseFunc = engine->scriptFunctions[objType->derivedFrom->beh.copy];
-						if (baseFunc && !baseFunc->parameterTypes[0].IsObjectConst())
-							canBeCopied = false;
-					}
-				}
-			}
+			sClassDeclaration *decl = classDeclarations[n];
+			if( decl->isExistingShared )
+				continue;
 
-			for (asUINT m = 0; canBeCopied && m < objType->properties.GetLength(); m++)
-			{
-				asCObjectProperty* prop = objType->properties[m];
+			asCObjectType *ot = CastToObjectType(decl->typeInfo);
+			if( ot == 0 || (ot->beh.copyconstruct == 0 && ot->beh.copy == 0) )
+				continue;
 
-				// Check if the property is inherited
-				asCScriptNode* declNode = 0;
-				for (asUINT p = 0; p < decl->propInits.GetLength(); p++)
+			// Find the sFunctionDescriptor to determine if the copy constructor is auto generated or not
+			asUINT copyConstr = asUINT(-1);
+			for( asUINT d = 0; d < functions.GetLength(); d++ )
+				if( functions[d] && functions[d]->funcId == ot->beh.copyconstruct )
 				{
-					if (decl->propInits[p].name == prop->name)
-					{
-						declNode = decl->propInits[p].declNode;
-						break;
-					}
+					copyConstr = d;
+					break;
 				}
 
-				// If declNode is null then the property was inherited
-				if (declNode == 0)
-					continue;
+			if( copyConstr == asUINT(-1) || functions[copyConstr]->node != 0 )
+			{
+				// The copy constructor is not auto generated, so it must be compiled
+				copyConstr = 0;
+			}
 
-				// Check if the property can be copied
-				asCObjectType* propObjType = CastToObjectType(prop->type.GetTypeInfo());
-				if (propObjType && !prop->type.IsObjectHandle() && propObjType->beh.copyconstruct == 0 &&
-					(propObjType->beh.construct == 0 || propObjType->beh.copy == 0))
-					canBeCopied = false;
-				else if(propObjType && !prop->type.IsObjectHandle())
+			asUINT copyOp = ot->beh.copy;
+			if( ot->beh.copy != engine->scriptTypeBehaviours.beh.copy )
+			{
+				// The copy operator is not auto generated, so it must be compiled
+				copyOp = 0;
+			}
+
+			if( copyConstr || copyOp )
+			{
+				// Check if all members and base class can be copied
+				bool canBeCopyInit = true;
+				bool canBeCopyAssigned = true;
+				bool hasMembersPendingValidation = false;
+				if( ot->derivedFrom )
 				{
-					// The property can be copied. Check if it can be done from a const object
-					// TODO: Should allow it anyway, but the copy constructor should be generated as taking a non-const reference
-					asCScriptFunction* baseFunc = engine->scriptFunctions[propObjType->beh.copyconstruct];
-					if (baseFunc && !baseFunc->parameterTypes[0].IsObjectConst())
-						canBeCopied = false;
-					else if (!baseFunc)
+					if( ot->derivedFrom->beh.copyconstruct == 0 &&
+					   (ot->derivedFrom->beh.construct == 0 || ot->derivedFrom->beh.copy == 0) )
+						canBeCopyInit = false;
+					else
 					{
-						baseFunc = engine->scriptFunctions[propObjType->beh.copy];
-						if (baseFunc && !baseFunc->parameterTypes[0].IsObjectConst())
-							canBeCopied = false;
+						// The base class can be copied. Check if it can be done from a const object
+						// TODO: Should allow it anyway, but the copy constructor should be generated as taking a non-const reference
+						asCScriptFunction *baseFunc = engine->scriptFunctions[ot->derivedFrom->beh.copyconstruct];
+						if( baseFunc && !baseFunc->parameterTypes[0].IsObjectConst() )
+							canBeCopyInit = false;
+						else if( !baseFunc )
+						{
+							baseFunc = engine->scriptFunctions[ot->derivedFrom->beh.copy];
+							if( baseFunc && !baseFunc->parameterTypes[0].IsObjectConst() )
+								canBeCopyInit = false;
+						}
+					}
+					if( ot->derivedFrom->beh.copy == 0 )
+						canBeCopyAssigned = false;
+
+					if( (canBeCopyInit || canBeCopyAssigned) && pendingValidations.IndexOf(ot->derivedFrom) >= 0 )
+					{
+						canBeCopyInit = true;
+						canBeCopyAssigned = true;
+						hasMembersPendingValidation = true;
 					}
 				}
-			}
 
-			if (!canBeCopied)
-			{
-				// Remove the function descriptor and the script function that was prepared for compilation
-				asDELETE(functions[funcDesc], sFunctionDescription);
-				functions.RemoveIndex(funcDesc);
+				for( asUINT m = 0; (canBeCopyInit || canBeCopyAssigned) && m < ot->properties.GetLength(); m++ )
+				{
+					asCObjectProperty *prop = ot->properties[m];
 
-				module->m_scriptFunctions.RemoveValue(func);
-				func->module = 0;
-				func->ReleaseInternal();
-				ot->beh.constructors.RemoveValue(ot->beh.copyconstruct);
-				ot->beh.copyconstruct = 0;
-				func->ReleaseInternal();
-
-				// Do the same for the copyfactory
-				for (asUINT d = 0; d < functions.GetLength(); d++)
-					if (functions[d] && functions[d]->funcId == ot->beh.copyfactory)
+					// Check if the property is inherited
+					asCScriptNode *declNode = 0;
+					for( asUINT p = 0; p < decl->propInits.GetLength(); p++ )
 					{
-						asDELETE(functions[d], sFunctionDescription);
-						functions.RemoveIndex(d);
-						break;
+						if( decl->propInits[p].name == prop->name )
+						{
+							declNode = decl->propInits[p].declNode;
+							break;
+						}
 					}
-				func = engine->scriptFunctions[ot->beh.copyfactory];
-				module->m_scriptFunctions.RemoveValue(func);
-				func->module = 0;
-				func->ReleaseInternal();
-				ot->beh.factories.RemoveValue(ot->beh.copyfactory);
-				ot->beh.copyfactory = 0;
-				func->ReleaseInternal();
+
+					// If declNode is null then the property was inherited
+					if( declNode == 0 )
+						continue;
+
+					// Check if the property can be copied
+					asCObjectType *propObjType = CastToObjectType(prop->type.GetTypeInfo());
+					if( propObjType && !prop->type.IsObjectHandle() && (propObjType->beh.copyconstruct == 0 && propObjType->beh.copyfactory == 0) &&
+					   ((propObjType->beh.construct == 0 && propObjType->beh.factory == 0) || propObjType->beh.copy == 0) )
+						canBeCopyInit = false;
+					else if( propObjType && !prop->type.IsObjectHandle() )
+					{
+						// The property can be copied. Check if it can be done from a const object
+						// TODO: Should allow it anyway, but the copy constructor should be generated as taking a non-const reference
+						asCScriptFunction *baseFunc = engine->scriptFunctions[propObjType->beh.copyconstruct];
+						if( baseFunc && !baseFunc->parameterTypes[0].IsObjectConst() )
+							canBeCopyInit = false;
+						else if( !baseFunc )
+						{
+							baseFunc = engine->scriptFunctions[propObjType->beh.copy];
+							if( baseFunc && !baseFunc->parameterTypes[0].IsObjectConst() )
+								canBeCopyInit = false;
+						}
+					}
+					if( propObjType && !prop->type.IsObjectHandle() && propObjType->beh.copy == 0 )
+						canBeCopyAssigned = false;
+
+					if( !prop->type.IsObjectHandle() && pendingValidations.IndexOf(propObjType) >= 0 )
+					{
+						canBeCopyInit = true;
+						canBeCopyAssigned = true;
+						hasMembersPendingValidation = true;
+					}
+				}
+
+				if( copyConstr && !canBeCopyInit )
+				{
+					// Remove the function descriptor and the script function that was prepared for compilation
+					int funcId = functions[copyConstr]->funcId;
+					asDELETE(functions[copyConstr], sFunctionDescription);
+					functions.RemoveIndex(copyConstr);
+
+					asCScriptFunction *func = engine->scriptFunctions[funcId];
+					module->m_scriptFunctions.RemoveValue(func);
+					func->module = 0;
+					func->ReleaseInternal();
+					ot->beh.constructors.RemoveValue(ot->beh.copyconstruct);
+					ot->beh.copyconstruct = 0;
+					func->ReleaseInternal();
+
+					// Do the same for the copyfactory
+					for( asUINT d = 0; d < functions.GetLength(); d++ )
+						if( functions[d] && functions[d]->funcId == ot->beh.copyfactory )
+						{
+							asDELETE(functions[d], sFunctionDescription);
+							functions.RemoveIndex(d);
+							break;
+						}
+					func = engine->scriptFunctions[ot->beh.copyfactory];
+					module->m_scriptFunctions.RemoveValue(func);
+					func->module = 0;
+					func->ReleaseInternal();
+					ot->beh.factories.RemoveValue(ot->beh.copyfactory);
+					ot->beh.copyfactory = 0;
+					func->ReleaseInternal();
+				}
+
+				if( copyOp && !canBeCopyAssigned )
+				{
+					// Remove the default copy operator, so that the compiler will generate an error if the application tries to use it
+					engine->scriptFunctions[copyOp]->ReleaseInternal();
+					ot->beh.copy = 0;
+				}
+
+				if( !hasMembersPendingValidation )
+					pendingValidations.RemoveValue(ot);
 			}
+			else
+				pendingValidations.RemoveValue(ot);
 		}
 	}
 

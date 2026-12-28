@@ -909,13 +909,20 @@ int asCScriptObject::CopyFromAs(const asCScriptObject *other, asCObjectType *in_
 			// We cannot allow a value assignment from a type that isn't the same or 
 			// derives from this type as the member properties may not have the same layout
 			asIScriptContext *ctx = asGetActiveContext();
-			ctx->SetException(TXT_MISMATCH_IN_VALUE_ASSIGN);
+			if( ctx ) ctx->SetException(TXT_MISMATCH_IN_VALUE_ASSIGN);
 			return asERROR;
 		}
 
 		// If the script class implements the opAssign method, it should be called
 		asCScriptEngine *engine = in_objType->engine;
 		asCScriptFunction *func = engine->scriptFunctions[in_objType->beh.copy];
+		if( func == 0 )
+		{
+			asIScriptContext *ctx = asGetActiveContext();
+			if( ctx ) ctx->SetException(TXT_NOT_COPYABLE);
+			return asERROR;
+		}
+
 		if( func->funcType == asFUNC_SYSTEM )
 		{
 			// If derived, use the base class' assignment operator to copy the inherited

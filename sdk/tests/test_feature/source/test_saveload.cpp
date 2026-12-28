@@ -404,7 +404,7 @@ bool Test()
 		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
 		bout.buffer = "";
 
-		asIScriptModule *mod = engine->GetModule("DynamicModule", asGM_ALWAYS_CREATE);
+		mod = engine->GetModule("DynamicModule", asGM_ALWAYS_CREATE);
 		mod->AddScriptSection("script", 
 			R"(void func(int n,int m){int a = m;})");
 		r = mod->Build();
@@ -463,7 +463,7 @@ bool Test()
 		RegisterStdString(engine);
 		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
 
-		asIScriptModule *mod = engine->GetModule("DynamicModule", asGM_ALWAYS_CREATE);
+		mod = engine->GetModule("DynamicModule", asGM_ALWAYS_CREATE);
 		mod->AddScriptSection("script", 
 			"class test \n"
 			"{ \n"
@@ -653,16 +653,21 @@ bool Test()
 
 		mod = engine->GetModule(0, asGM_ALWAYS_CREATE); assert(mod != NULL);
 		r = mod->AddScriptSection("main", script); assert(r >= 0);
-		r = mod->Build(); assert(r >= 0);
-		r = mod->SaveByteCode(&stream); assert(r >= 0);
+		r = mod->Build(); 
+		if( r < 0 )
+			TEST_FAILED;
+		else
+		{
+			r = mod->SaveByteCode(&stream); assert(r >= 0);
+			asDWORD crc32 = ComputeCRC32(&stream.buffer[0], asUINT(stream.buffer.size()));
+			if (crc32 != 0x1F2587AE)
+			{
+				PRINTF("The saved byte code has different checksum than the expected. Got 0x%X\n", crc32);
+				TEST_FAILED;
+			}
+		}
 		mod->Discard();
 
-		asDWORD crc32 = ComputeCRC32(&stream.buffer[0], asUINT(stream.buffer.size()));
-		if (crc32 != 0xAC4FC084)
-		{
-			PRINTF("The saved byte code has different checksum than the expected. Got 0x%X\n", crc32);
-			TEST_FAILED;
-		}
 
 		mod = engine->GetModule(0, asGM_ALWAYS_CREATE); assert(mod != NULL);
 

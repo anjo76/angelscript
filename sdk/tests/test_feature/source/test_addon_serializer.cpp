@@ -448,6 +448,7 @@ bool Test()
 		*(CDummy**)obj->GetAddressOfProperty(2) = &dummy;
 		dummy.AddRef();
 		
+		asIScriptContext *ctx = engine->CreateContext();
 		r = ExecuteString(engine, "f = 3.14f; \n"
 			                      "str = 'test'; \n"
 								  "arr.resize(3); arr[0] = 1; arr[1] = 2; arr[2] = 3; \n"
@@ -460,9 +461,14 @@ bool Test()
 								  "@t2 = t; \n"
 								  "@n = null; \n"
 								  "arrOfTest.insertLast(CTest());\n"
-								  "arrOfTest[0].str = 'blah';\n", mod);
+								  "arrOfTest[0].str = 'blah';\n", mod, ctx);
 		if( r != asEXECUTION_FINISHED )
+		{
 			TEST_FAILED;
+			if( r == asEXECUTION_EXCEPTION )
+				PRINTF("%s\n", GetExceptionInfo(ctx).c_str());
+		}
+		ctx->Release();
 
 		// Add an extra object for serialization
 		asIScriptObject *scriptObj = reinterpret_cast<asIScriptObject*>(engine->CreateScriptObject(mod->GetTypeInfoByName("CTest")));
