@@ -1344,6 +1344,9 @@ int asCBuilder::ParseFunctionDeclaration(asCObjectType *objType, const char *dec
 	func->nameSpace = GetNameSpaceFromNode(n, &source, ns, &n, &parentClass);
 	if( func->nameSpace == 0 && parentClass == 0 )
 		return asINVALID_DECLARATION;
+	// If the scope is both a namespace and type, give the namespace precedence
+	if( func->nameSpace )
+		parentClass = 0;
 	if (parentClass && func->funcType != asFUNC_FUNCDEF)
 		return asINVALID_DECLARATION;
 
@@ -6427,8 +6430,7 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 	{
 		bool found = false;
 
-		// Recursively search parent namespaces for matching type
-//		asSNameSpace *origNs = ns;
+		// Recursively search parent namespaces
 		asCArray<asSNameSpace*> pendingNamespaces;
 		asCArray<asSNameSpace*> visitedNamespaces;
 
@@ -6443,47 +6445,42 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 				if( nsName.SubString(0, 2) != "::" && ns->name != "" )
 					searchNs = ns->name + "::" + nsName;
 
-				foundNs = engine->FindNameSpace(searchNs.AddressOf());
-				if( foundNs )
-					found = true;
+				if( foundNs == 0 )
+					foundNs = engine->FindNameSpace(searchNs.AddressOf());
 
-				// If no namespace is found, then check if the scope is actually a type
-				if( foundNs == 0 && scopeType )
+				// Namespace may share a name with a type
+				if( scopeType && *scopeType == 0 )
 				{
 					asCString typeName;
 
-					// Split the scope with at the inner most ::
-					int pos = nsName.FindLast("::");
+					// Split the scope at the innermost ::
+					int pos = searchNs.FindLast("::");
 					if( pos >= 0 )
 					{
-						// Fully qualified namespace
-						typeName = nsName.SubString(pos + 2);
-						searchNs = nsName.SubString(0, pos);
+						// Namespace with type
+						typeName = searchNs.SubString(pos + 2);
+						searchNs = searchNs.SubString(0, pos);
 					}
 					else
 					{
-						// Partially qualified, use the implicit namespace and then search recursively for the type
-						typeName = nsName;
-						searchNs = implicitNs->name;
+						// Only a single name
+						typeName = searchNs;
+						searchNs = "";
 					}
 
-					asSNameSpace *nsTmp = searchNs == "::" ? engine->nameSpaces[0] : engine->FindNameSpace(searchNs.AddressOf());
-					asCTypeInfo *ti = 0;
+					asSNameSpace *nsTmp = searchNs == "" ? engine->nameSpaces[0] : engine->FindNameSpace(searchNs.AddressOf());
 					if( nsTmp )
 					{
-						// Check if the typeName is an existing type in the namespace
-						ti = GetType(typeName.AddressOf(), nsTmp, 0);
+						asCTypeInfo *ti = GetType(typeName.AddressOf(), nsTmp, 0);
 						if( ti )
 						{
-							// The informed scope is not a namespace, but it does match a type
 							*scopeType = ti;
-							return 0;
 						}
 					}
 				}
 			}
 
-			if( !found )
+			if( foundNs == 0 || (scopeType && *scopeType == 0) )
 			{
 				AddVisibleNamespaces(ns, visitedNamespaces, pendingNamespaces);
 				
@@ -6493,9 +6490,13 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 				if (parentNs == ns)
 					parentNs = engine->GetParentNameSpace(ns);
 			}
+			else
+			{
+				found = true;
+			}
 		}
 
-		if (foundNs == 0 && isRequired)
+		if (foundNs == 0 && (!scopeType || *scopeType == 0) && isRequired)
 		{
 			asCString msg;
 			msg.Format(TXT_NAMESPACE_s_DOESNT_EXIST, nsName.AddressOf());
@@ -6623,8 +6624,11 @@ asCDataType asCBuilder::CreateDataTypeFromNode(asCScriptNode *node, asCScriptCod
 					}
 				}
 
-				if (ti == 0)
-					ti = GetType(str.AddressOf(), ns, parentType);
+				// Scope could match a namespace and a type, check both separately
+				if (ti == 0 && ns)
+					ti = GetType(str.AddressOf(), ns, 0);
+				if (ti == 0 && parentType)
+					ti = GetType(str.AddressOf(), 0, parentType);
 				if (ti == 0 && !module && currentType)
 					ti = GetTypeFromTypesKnownByObject(str.AddressOf(), currentType);
 
