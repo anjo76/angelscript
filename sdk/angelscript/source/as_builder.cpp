@@ -1945,6 +1945,35 @@ int asCBuilder::CheckNameConflict(const char *name, asCScriptNode *node, asCScri
 	return 0;
 }
 
+asCScriptFunction *FindAccessorPair(asCScriptEngine *engine, asCScriptFunction *func, const asCString &pairName)
+{
+	if( func->objectType && func->funcType == asFUNC_SYSTEM )
+	{
+		asCArray<int> &methods = func->objectType->methods;
+		for( asUINT n = 0; n < methods.GetLength(); n++ )
+		{
+			asCScriptFunction *pair = engine->scriptFunctions[methods[n]];
+			if( pair == 0 || pair->name != pairName || !pair->IsProperty() )
+				continue;
+			if( func->module != pair->module || func->nameSpace != pair->nameSpace || func->objectType != pair->objectType )
+				continue;
+			return pair;
+		}
+		return 0;
+	}
+
+	for( asUINT n = 0; n < engine->scriptFunctions.GetLength(); n++ )
+	{
+		asCScriptFunction *pair = engine->scriptFunctions[n];
+		if( pair == 0 || pair->name != pairName || !pair->IsProperty() )
+			continue;
+		if( func->module != pair->module || func->nameSpace != pair->nameSpace || func->objectType != pair->objectType )
+			continue;
+		return pair;
+	}
+	return 0;
+}
+
 // Returns a negative value on invalid property
 // -2 incorrect prefix
 // -3 invalid signature
@@ -1975,21 +2004,11 @@ int asCBuilder::ValidateVirtualProperty(asCScriptFunction *func)
 		getType = func->returnType;
 		
 		// Find if there is a set accessor in the same scope, and then validate the type of it
-		// TODO: optimize search
-		asCString setName = "set_" + func->name.SubString(4);
-		for( asUINT n = 0; n < engine->scriptFunctions.GetLength(); n++ )
+		asCScriptFunction *setFunc = FindAccessorPair(engine, func, "set_" + func->name.SubString(4));
+		if( setFunc )
 		{
-			asCScriptFunction *setFunc = engine->scriptFunctions[n];
-			if( setFunc == 0 || setFunc->name != setName || !setFunc->IsProperty() )
-				continue;
-			
-			// Is it the same scope?
-			if( func->module != setFunc->module || func->nameSpace != setFunc->nameSpace || func->objectType != setFunc->objectType )
-				continue;
-			
 			setType = setFunc->parameterTypes[setFunc->parameterTypes.GetLength() - 1];
 			found = true;
-			break;
 		}
 	}
 	else
@@ -1997,21 +2016,11 @@ int asCBuilder::ValidateVirtualProperty(asCScriptFunction *func)
 		setType = func->parameterTypes[func->parameterTypes.GetLength() - 1];
 		
 		// Find if there is a get accessor in the same scope and then validate the type of it
-		// TODO: optimize search
-		asCString getName = "get_" + func->name.SubString(4);
-		for( asUINT n = 0; n < engine->scriptFunctions.GetLength(); n++ )
+		asCScriptFunction *getFunc = FindAccessorPair(engine, func, "get_" + func->name.SubString(4));
+		if( getFunc )
 		{
-			asCScriptFunction *getFunc = engine->scriptFunctions[n];
-			if( getFunc == 0 || getFunc->name != getName || !getFunc->IsProperty() )
-				continue;
-			
-			// Is it the same scope?
-			if( func->module != getFunc->module || func->nameSpace != getFunc->nameSpace || func->objectType != getFunc->objectType )
-				continue;
-			
 			getType = getFunc->returnType;
 			found = true;
-			break;
 		}
 	}
 	
