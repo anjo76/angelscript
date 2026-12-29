@@ -13,6 +13,58 @@ bool Test()
 	COutStream out;
 	CBufferedOutStream bout;
 
+	// Test base class resolution within namespace with potentially conflicting class name
+	{
+		engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+							  "namespace Foo { class Base { int a; } }\n"
+							  "namespace Outer {\n"
+							  "  class Foo { }\n"
+							  "  class Derived : Foo::Base {\n"
+							  "    void X() { a = 1; }\n"
+							  "  }\n"
+							  "}\n");
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+		if( bout.buffer != "" )
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
+	// Test namespace resolution within a nested namespace preferring the closest match
+	{
+		engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		asIScriptModule *mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+							  "namespace Foo { enum Something { A } }\n"
+							  "namespace Outer {\n"
+							  "  class Foo { funcdef void Something(); }\n"
+							  "  void X(Foo::Something @x) {}\n"
+							  "}\n");
+		r = mod->Build();
+		if( r < 0 )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+		if( bout.buffer != "" )
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
 	// Test namespace resolution within a nested namespace when a class and namespace share a name
 	{
 		engine = asCreateScriptEngine();
@@ -66,7 +118,7 @@ bool Test()
 			TEST_FAILED;
 		}
 	}
-	
+
 	// Test namespace resolution where class name has same name as namespace (must be supported until it is possible to declare types as class members)
 	// https://github.com/anjo76/angelscript/issues/86
 	{

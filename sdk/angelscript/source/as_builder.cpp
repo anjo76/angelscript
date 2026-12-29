@@ -6405,11 +6405,11 @@ asSNameSpace *asCBuilder::GetNameSpaceFromNode(asCScriptNode *node, asCScriptCod
 		scope = implicitNs->name + "::" + scope;
 
 	asCTypeInfo *ti = 0;
-	asSNameSpace *ns = GetNameSpaceByString(scope, implicitNs ? implicitNs : engine->nameSpaces[0], node, script, &ti, scope == originalScope);
+	asSNameSpace *ns = GetNameSpaceByString(scope, implicitNs ? implicitNs : engine->nameSpaces[0], node, script, objType ? &ti : 0, scope == originalScope);
 
 	// If the namespace wasn't found try again with the original scope as it may be a fully identified scope
 	if (scope != originalScope && ns == 0)
-		ns = GetNameSpaceByString(originalScope, implicitNs ? implicitNs : engine->nameSpaces[0], node, script, &ti, true);
+		ns = GetNameSpaceByString(originalScope, implicitNs ? implicitNs : engine->nameSpaces[0], node, script, objType ? &ti : 0, true);
 
 	if (ti && objType)
 		*objType = CastToObjectType(ti);
@@ -6445,11 +6445,12 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 				if( nsName.SubString(0, 2) != "::" && ns->name != "" )
 					searchNs = ns->name + "::" + nsName;
 
-				if( foundNs == 0 )
-					foundNs = engine->FindNameSpace(searchNs.AddressOf());
+				foundNs = engine->FindNameSpace(searchNs.AddressOf());
+				if( foundNs )
+					found = true;
 
 				// Namespace may share a name with a type
-				if( scopeType && *scopeType == 0 )
+				if( scopeType )
 				{
 					asCString typeName;
 
@@ -6475,12 +6476,13 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 						if( ti )
 						{
 							*scopeType = ti;
+							found = true;
 						}
 					}
 				}
 			}
 
-			if( foundNs == 0 || (scopeType && *scopeType == 0) )
+			if( !found )
 			{
 				AddVisibleNamespaces(ns, visitedNamespaces, pendingNamespaces);
 				
@@ -6490,13 +6492,9 @@ asSNameSpace *asCBuilder::GetNameSpaceByString(const asCString &nsName, asSNameS
 				if (parentNs == ns)
 					parentNs = engine->GetParentNameSpace(ns);
 			}
-			else
-			{
-				found = true;
-			}
 		}
 
-		if (foundNs == 0 && (!scopeType || *scopeType == 0) && isRequired)
+		if( !found && isRequired )
 		{
 			asCString msg;
 			msg.Format(TXT_NAMESPACE_s_DOESNT_EXIST, nsName.AddressOf());
