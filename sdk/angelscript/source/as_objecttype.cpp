@@ -407,6 +407,7 @@ asUINT asCObjectType::GetBehaviourCount() const
 	if( beh.gcReleaseAllReferences ) count++; 
 	if( beh.templateCallback )       count++;
 	if( beh.listFactory )            count++;
+	count += (asUINT)beh.literalFactories.GetLength();
 	if( beh.getWeakRefFlag )         count++;
 
 	// For reference types, the factories are also stored in the constructor
@@ -487,6 +488,14 @@ asIScriptFunction *asCObjectType::GetBehaviourByIndex(asUINT index, asEBehaviour
 
 		return engine->scriptFunctions[beh.listFactory];
 	}
+
+	if( index - count < beh.literalFactories.GetLength() )
+	{
+		if( outBehaviour ) *outBehaviour = asBEHAVE_LITERAL_CONSTRUCT;
+		return engine->scriptFunctions[beh.literalFactories[index - count]];
+	}
+	else
+		count += (asUINT)beh.literalFactories.GetLength();
 
 	if( beh.getWeakRefFlag && count++ == index )
 	{
@@ -647,6 +656,13 @@ void asCObjectType::ReleaseAllFunctions()
 		engine->scriptFunctions[beh.listFactory]->ReleaseInternal();
 	beh.listFactory = 0;
 
+	for( asUINT n = 0; n < beh.literalFactories.GetLength(); n++ )
+	{
+		if( engine->scriptFunctions[beh.literalFactories[n]] )
+			engine->scriptFunctions[beh.literalFactories[n]]->ReleaseInternal();
+	}
+	beh.literalFactories.SetLength(0);
+
 	if( beh.destruct )
 		engine->scriptFunctions[beh.destruct]->ReleaseInternal();
 	beh.destruct  = 0;
@@ -704,6 +720,5 @@ void asCObjectType::ReleaseAllFunctions()
 }
 
 END_AS_NAMESPACE
-
 
 
