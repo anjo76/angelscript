@@ -15,7 +15,7 @@ BODY { FONT-SIZE: 12px; FONT-FAMILY: Arial; }
 
 <h1>AngelScript Change Log</h1>
 
-<h2>Version 2.40.0 WIP - 2026/12/27</h2>
+<h2>Version 2.40.0 WIP - 2026/12/31</h2>
 
 <ul>
 <li>Bug fixes
@@ -33,6 +33,7 @@ BODY { FONT-SIZE: 12px; FONT-FAMILY: Arial; }
 <li>Fixed missing implicit conversion when passing object to handle reference param (Thanks ultrasound1372)
 <li>Fixed crash in default opAssign when member used an opAssign taking a reference to a handle (Thanks Patrick Jeeves)
 <li>Default opAssign is no longer added to classes with members that cannot be copied (Thanks Patrick Jeeves)
+<li>Fixed an issue with casts in the ternary condition expression due to result of cast treated as lvalue (Thanks Patrick Jeeves)
 </ul>
 <li>Library
 <ul>

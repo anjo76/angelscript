@@ -94,6 +94,39 @@ bool TestCondition()
 	CBufferedOutStream bout;
 	asIScriptEngine* engine;
 
+	// Test casts in condition result
+	// Reported by Patrick Jeeves
+	{
+		engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+//		engine->SetEngineProperty(asEP_OPTIMIZE_BYTECODE, false);
+		asIScriptModule* mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			R"(
+     class R { int v; R() {} R(int x) { v = x; } }
+     int Run() { int i = 1; R@ x = R(9); 
+				 R@ w = x;
+				 R@ z = cast<R>(x);
+                 R@ y = i < 3 ? cast<R>(x) : cast<R>(x); 
+                 return y.v; })");
+		r = mod->Build();
+		if (r < 0)
+			TEST_FAILED;
+
+		r = ExecuteString(engine, "assert( Run() == 9 );", mod);
+
+		engine->ShutDownAndRelease();
+
+		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+	}
+
 	// Test assert in condition
 	// https://github.com/anjo76/angelscript/issues/37
 	{

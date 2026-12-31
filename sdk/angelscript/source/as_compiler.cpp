@@ -12593,6 +12593,9 @@ int asCCompiler::CompileConversion(asCScriptNode *node, asCExprContext *ctx)
 	ImplicitConversion(&expr, to, node, convType);
 
 	IsVariableInitialized(&expr.type, node);
+	
+	// With the conversion, the expression is no longer an lvalue
+	expr.type.isLValue = false;
 
 	// If no type conversion is really tried ignore it
 	if( to == expr.type.dataType )
